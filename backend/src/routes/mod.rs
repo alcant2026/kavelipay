@@ -22,7 +22,7 @@ pub mod wallet;
 use axum::extract::State;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{extract::Request, Router};
 
 use crate::error::AppError;
@@ -128,7 +128,7 @@ pub fn router(state: AppState) -> Router {
         // categorias
         .route("/categories", post(categories::create))
         .route("/categories", get(categories::list))
-        .route("/categories/reorder", post(categories::reorder))
+        .route("/categories/reorder", put(categories::reorder))
         .route("/categories/{id}", patch(categories::update))
         .route("/categories/{id}", delete(categories::delete))
         // relatórios

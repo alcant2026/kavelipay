@@ -43,6 +43,12 @@ pub struct UpdateCategory {
     pub color: Option<String>,
 }
 
+/// Corpo de `PUT /categories/reorder`: `{ "ids": [...] }`, como o app manda.
+#[derive(Deserialize)]
+pub struct Reorder {
+    pub ids: Vec<Uuid>,
+}
+
 pub async fn list(
     State(state): State<AppState>,
     auth: crate::auth::AuthUser,
@@ -173,8 +179,9 @@ pub async fn delete(
 pub async fn reorder(
     State(state): State<AppState>,
     auth: crate::auth::AuthUser,
-    Json(ids): Json<Vec<Uuid>>,
+    Json(req): Json<Reorder>,
 ) -> AppResult<Json<Vec<CategoryResponse>>> {
+    let ids = req.ids;
     if ids.is_empty() || ids.len() > 100 {
         return Err(AppError::Validation("liste entre 1 e 100 categorias".into()));
     }

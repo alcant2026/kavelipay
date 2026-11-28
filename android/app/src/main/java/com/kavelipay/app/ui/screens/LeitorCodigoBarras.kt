@@ -390,8 +390,11 @@ private fun LeitorPreview(
             try {
                 p.bindToLifecycle(ciclo, seletor, preview, analise)
                 vinculado = true
-            } catch (_: Exception) {
-                // Sem câmera nenhuma (emulador, Waydroid): degrada.
+            } catch (e: Exception) {
+                // Sem câmera nenhuma (emulador, Waydroid): degrada. O log é o
+                // único jeito de distinguir "aparelho sem câmera" de "bind
+                // falhou por outro motivo" — sem ele a tela só diz "não deu".
+                Log.w("KpLeitor", "câmera não abriu: ${e.javaClass.simpleName}")
                 aoErroCamera()
             }
         }
