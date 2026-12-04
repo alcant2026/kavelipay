@@ -39,7 +39,7 @@ MOCK_PID=""
 cleanup() {
     [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
     [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null || true
-    rm -f "$EXT_REF" "$EXT_REF.bearer" "$EXT_REF.pagamento" "$EXT_REF.preferencia" "$TMP_MOCK"
+    rm -f "$EXT_REF" "$EXT_REF.bearer" "$EXT_REF.pagamento" "$EXT_REF.preferencia" "$EXT_REF.aprovado" "$TMP_MOCK"
     "${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS \"$DB\";" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -63,6 +63,7 @@ code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 cat > "$TMP_MOCK" <<'PY'
 import json, os, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 EXT_REF = sys.argv[1]
 PORTA = int(sys.argv[2])
@@ -125,6 +126,16 @@ class H(BaseHTTPRequestHandler):
             self._json({"message": "rota"}, 404)
 
     def do_GET(self):
+        if self.path.startswith("/v1/payments/search"):
+            # Webhook perdido: a página de retorno pergunta aqui. Só devolve
+            # aprovado quando o teste cria o arquivo — antes disso, nada pago.
+            ref = (parse_qs(urlparse(self.path).query)
+                   .get("external_reference") or [""])[0]
+            aprovados = ([] if not os.path.exists(EXT_REF + ".aprovado")
+                         else [{"id": "brick-" + ref, "status": "approved",
+                                "external_reference": ref}])
+            self._json({"results": aprovados})
+            return
         if not self.path.startswith("/v1/payments/"):
             self._json({"message": "rota"}, 404); return
         pid = self.path.rsplit("/", 1)[-1]
@@ -573,6 +584,21 @@ code -X POST "$BASE/webhooks/mercadopago" -H 'content-type: application/json' \
     -d '{"type":"payment","data":{"id":"brick-pix"}}' >/dev/null
 check "estorno/chargeback revoga o Premium" \
     "$([ "$(curl -s "$BASE/billing/plano" -H "$AUTH" | get premium)" = "False" ] && echo true || echo false)"
+
+# Webhook perdido (sandbox local sem URL pública, ou atraso do MP): abrir a
+# volta do pagamento tem de perguntar ao MP e liberar sozinho.
+CHECKOUT=$(curl -s -X POST "$BASE/billing/checkout" -H "$AUTH" \
+    -H 'content-type: application/json' -d '{"plano":"mensal"}')
+URL4=$(get url <<<"$CHECKOUT")
+touch "${EXT_REF}.aprovado"
+PAG4=$(curl -s "$URL4")
+check "volta do pagamento confirma no MP quando o webhook não chegou" \
+    "$(grep -q 'Pagamento confirmado.' <<<"$PAG4" && [ "$(curl -s "$BASE/billing/plano" -H "$AUTH" | get premium)" = "True" ] && echo true || echo false)"
+FIM4=$(curl -s "$BASE/billing/plano" -H "$AUTH" | get periodo_fim)
+curl -s "$URL4" >/dev/null
+FIM5=$(curl -s "$BASE/billing/plano" -H "$AUTH" | get periodo_fim)
+check "volta repetida não estende o período ($FIM4)" \
+    "$([ "$FIM4" = "$FIM5" ] && echo true || echo false)"
 
 check "premium não mexe no saldo da carteira" \
     "$([ "$(curl -s "$BASE/wallet" -H "$AUTH" | get balance)" = "50.00" ] && echo true || echo false)"

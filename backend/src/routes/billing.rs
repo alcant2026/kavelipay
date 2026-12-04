@@ -603,7 +603,21 @@ pub async fn pagina_assinatura(
     Path(token): Path<String>,
 ) -> AppResult<Html<String>> {
     let chave = state.mp.public_key().ok_or(AppError::Unavailable)?;
-    let c = checkout_por_token(&state, &token).await?;
+    let mut c = checkout_por_token(&state, &token).await?;
+
+    // Webhook perdido (sandbox local sem URL pública, ou atraso do MP): a
+    // própria volta do pagamento pergunta ao MP. Sem isto, quem pagou vê o
+    // formulário de novo e o Premium nunca libera.
+    if !c.concluido {
+        if let Some(pagamento) = state
+            .mp
+            .pagamento_aprovado(&format!("plano:{}", c.id))
+            .await?
+        {
+            concluir_checkout(&state.db, c.id, c.user_id, &c.plano, &pagamento).await?;
+            c.concluido = true;
+        }
+    }
 
     if c.concluido {
         return Ok(crate::routes::charges::pagina(

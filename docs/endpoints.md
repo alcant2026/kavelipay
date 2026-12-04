@@ -184,19 +184,23 @@ conectada a página pública avisa e não oferece pagar.
   float, nem na resposta. `access_token` **não** vem neste GET — só em `ativar`.
 - `POST /billing/checkout` — abre a compra do Premium. Corpo `{plano}` (`mensal`
   ou `anual`). Exige login. Resposta `{url}`: a página de pagamento
-  (`/assinar/<token>`) que o app abre num WebView. O preço **não** vem do app —
+  (`/assinar/<token>`) que o app abre. O preço **não** vem do app —
   a URL guarda o valor lido de `preco_mensal`/`preco_anual` no banco. `503`
   quando o Mercado Pago não está configurado (`MP_PUBLIC_KEY` ausente).
   Com token `TEST-` em `MP_ACCESS_TOKEN` (sandbox, derivado do prefixo — não
   há flag) a resposta é o link do **Checkout Pro** no sandbox, não a página do
   Brick: a API de pagamentos recusa credencial de teste
   (`401 Unauthorized use of live credentials`), mas o Checkout Pro aceita
-  cartão de teste. O webhook `plano:<id>` libera o acesso do mesmo jeito, e
-  estorno/chargeback **revoga** (`status = CANCELED`).
+  cartão de teste — e o app manda esse link para o **navegador** (página do
+  Mercado Pago não renderiza em WebView). O webhook `plano:<id>` libera o
+  acesso, e estorno/chargeback **revoga** (`status = CANCELED`).
 - `GET /assinar/{token}` — página pública do Payment Brick (cartão e Pix), com
   o valor e o e-mail de quem vai pagar. Token de 32 hex; malformado e
   inexistente dão o mesmo `404`. Já paga, mostra "pagamento confirmado" e não
-  oferece pagar de novo.
+  oferece pagar de novo. Se ainda não consta como paga, a página consulta o
+  Mercado Pago (`/v1/payments/search` por `plano:<id>`): um pagamento aprovado
+  libera o Premium mesmo sem webhook (sandbox sem URL pública, ou atraso do
+  MP).
 - `POST /assinar/{token}/pagar` — o Brick manda o `formData` para cá; o backend
   **sobrescreve** `transaction_amount` com o valor do banco, manda
   `external_reference = plano:<id>` e cria o pagamento no Mercado Pago.

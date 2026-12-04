@@ -51,6 +51,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kavelipay" android:host="cobranca" />
             </intent-filter>
+            <!-- Volta do fluxo do Mercado Pago (`mercadopago/conectado`) e do
+                 pagamento do Premium (`premium/ok`). Sem este filtro, o botão
+                 "Voltar ao app" das páginas deles não abre nada. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kavelipay" android:host="mercadopago" />
+                <data android:scheme="kavelipay" android:host="premium" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

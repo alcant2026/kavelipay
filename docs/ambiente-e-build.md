@@ -100,6 +100,36 @@ com `{"type":"ENTRY","amount":"150.50"}` → `GET /wallet` deve bater.
 Obs: `POST /bills` exige campo `description` (não `title`); `type` aceita
 `ENTRY|EXPENSE|BILL_PAID` (`INCOME` é 422).
 
+### Mercado Pago no dev (premium e conexão da conta)
+
+Tudo o que gera link — checkout do Premium, link de cobrança/divisão e o
+`redirect_uri` do OAuth — nasce de `PUBLIC_BASE_URL`, cujo default é
+**produção** (`https://kavelipay-backend.onrender.com`). Sem ela, o app no
+Waydroid recebe um link de produção com um token que só existe no banco local:
+checkout dá `404` e o callback do OAuth dá `422`. No dev:
+
+```
+PUBLIC_BASE_URL=http://192.168.240.1:3000      # host da bridge waydroid0
+MP_ACCESS_TOKEN=TEST-...        # TEST- = sandbox (cartão de teste); APP_USR- = produção
+MP_PUBLIC_KEY=TEST-...
+MP_CLIENT_ID=...
+MP_CLIENT_SECRET=...
+MP_TOKEN_KEY=$(head -c 32 /dev/urandom | base64 | tr -d '\n')   # cifra o token no banco
+```
+
+- O `redirect_uri` `{PUBLIC_BASE_URL}/mercadopago/callback` tem de estar
+  cadastrado no app do Mercado Pago; URI diferente = o MP recusa a autorização.
+- No sandbox o checkout abre no **navegador** (Checkout Pro), não no WebView.
+- O MP não alcança `localhost` para chamar o webhook: a confirmação do Premium
+  acontece na volta, quando `/assinar/<token>` consulta o MP (e o webhook
+  continua sendo o caminho normal em produção).
+- Sem nenhuma variável `MP_*` as rotas respondem `503` (feature desligada) —
+  não é bug. Para testar o Premium sem MP, emita um código com
+  `POST /admin/assinaturas/codigos` (`X-Admin-Token`) e ative na tela do plano.
+- O serviço de usuário (`~/.local/bin/kavelipay-backend.sh`) exporta só
+  `DATABASE_URL`/`JWT_SECRET`/`ADMIN_TOKEN`/`BIND_ADDR`: é lá que essas
+  variáveis entram para valer no `systemctl --user restart`.
+
 ### Backend como serviço (systemd de usuário)
 
 Além do `nohup` acima, nesta máquina o backend sobe por um serviço de usuário:

@@ -280,6 +280,47 @@ impl MercadoPago {
         serde_json::from_str(&texto)
             .map_err(|e| AppError::Internal(anyhow::anyhow!("mercadopago: resposta inválida: {e}")))
     }
+
+    /// Id do pagamento aprovado desta referência, se já existir. É a segunda
+    /// opinião para quando o webhook não chega — sandbox sem URL pública, ou
+    /// atraso do Mercado Pago. Quem pagou e voltou vê "confirmado" em vez do
+    /// formulário outra vez.
+    pub async fn pagamento_aprovado(&self, referencia: &str) -> AppResult<Option<String>> {
+        let token = self.token()?;
+        let resposta = self
+            .http
+            .get(format!("{}/v1/payments/search", self.base_url))
+            .bearer_auth(token)
+            .query(&[
+                ("external_reference", referencia),
+                ("sort", "date_created"),
+                ("criteria", "desc"),
+            ])
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("mercadopago: {e}")))?;
+
+        let status = resposta.status();
+        let texto = resposta.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(AppError::Internal(anyhow::anyhow!(
+                "mercadopago: busca de pagamento falhou ({status}): {texto}"
+            )));
+        }
+
+        let json: serde_json::Value = serde_json::from_str(&texto)
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("mercadopago: resposta inválida: {e}")))?;
+        Ok(json
+            .get("results")
+            .and_then(|v| v.as_array())
+            .and_then(|lista| {
+                lista
+                    .iter()
+                    .find(|p| p.get("status").and_then(|s| s.as_str()) == Some("approved"))
+                    .and_then(|p| p.get("id"))
+                    .map(|id| id.to_string().trim_matches('"').to_string())
+            }))
+    }
 }
 
 #[cfg(test)]

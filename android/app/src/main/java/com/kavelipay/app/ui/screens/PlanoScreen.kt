@@ -39,6 +39,14 @@ import androidx.compose.ui.window.DialogProperties
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.kavelipay.app.ui.AppViewModel
 import com.kavelipay.app.ui.Fornecedor
 import com.kavelipay.app.ui.components.KpBotaoPrimario
@@ -72,6 +80,16 @@ fun KpPlanoScreen(vm: AppViewModel, aoVoltar: () -> Unit) {
     var comCodigo by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.carregarPlano() }
+
+    // Voltou do navegador: o pagamento pode ter confirmado lá.
+    val ciclo = LocalLifecycleOwner.current
+    DisposableEffect(ciclo) {
+        val observador = LifecycleEventObserver { _, evento ->
+            if (evento == Lifecycle.Event.ON_RESUME) vm.carregarPlano()
+        }
+        ciclo.lifecycle.addObserver(observador)
+        onDispose { ciclo.lifecycle.removeObserver(observador) }
+    }
 
     val plano = estado.plano
     val premium = plano?.premium == true
@@ -296,9 +314,25 @@ fun KpPlanoScreen(vm: AppViewModel, aoVoltar: () -> Unit) {
         }
     }
 
-    // Checkout aberto: o pagamento acontece na página do Mercado Pago, mas
-    // dentro do app — ninguém precisa sair para o navegador.
-    estado.checkoutUrl?.let { url ->
+    // Checkout aberto: no modo de teste o link é do próprio Mercado Pago
+    // (Checkout Pro) e o anti-fraude deles não renderiza dentro de WebView —
+    // abre no navegador, como a conexão da conta. A página do Brick
+    // (produção) é nossa e continua no diálogo.
+    val checkout = estado.checkoutUrl
+    val externo = checkout != null &&
+        Uri.parse(checkout).host.orEmpty().endsWith("mercadopago.com.br")
+    if (checkout != null && externo) {
+        val contexto = LocalContext.current
+        LaunchedEffect(checkout) {
+            runCatching {
+                contexto.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkout)))
+            }.onFailure {
+                Toast.makeText(contexto, "Nenhum navegador instalado.", Toast.LENGTH_LONG).show()
+            }
+            vm.fecharCheckout()
+        }
+    }
+    if (checkout != null && !externo) {
         Dialog(
             onDismissRequest = { vm.fecharCheckout() },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -324,7 +358,7 @@ fun KpPlanoScreen(vm: AppViewModel, aoVoltar: () -> Unit) {
                                 return false
                             }
                         }
-                        loadUrl(url)
+                        loadUrl(checkout)
                     }
                 },
             )
