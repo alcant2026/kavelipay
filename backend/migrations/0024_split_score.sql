@@ -5,6 +5,9 @@
 
 ALTER TABLE expense_splits ADD COLUMN vence_em TIMESTAMPTZ;
 UPDATE expense_splits SET vence_em = created_at + interval '7 days' WHERE vence_em IS NULL;
+-- O UPDATE enfileira o constraint trigger deferrable da soma das partes;
+-- sem descarregar, o ALTER seguinte falha com 55006 (pending trigger events).
+SET CONSTRAINTS ALL IMMEDIATE;
 ALTER TABLE expense_splits ALTER COLUMN vence_em SET NOT NULL;
 
 CREATE INDEX expense_split_parts_participant_idx
