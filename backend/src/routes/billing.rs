@@ -575,6 +575,12 @@ mp.bricks().create("payment", "brick", {
   initialization: {amount: __VALOR_NUM__, payer: {email: "__EMAIL__"}},
   customization: {paymentMethods: {creditCard: "all", debitCard: "all", pix: "all"}},
   callbacks: {
+    // Sem onReady/onError o Brick 3.x fica no esqueleto para sempre.
+    onReady: function () {},
+    onError: function () {
+      document.getElementById("brick").innerHTML =
+        '<p style="text-align:center;padding:24px 0">Não deu para carregar o pagamento. Feche e tente de novo.</p>';
+    },
     onSubmit: function (dados) {
       return fetch("__PAGAR__", {
         method: "POST",
