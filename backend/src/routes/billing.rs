@@ -470,6 +470,16 @@ pub async fn criar_checkout(
         AppError::Validation("plano deve ser mensal ou anual".to_string())
     })?;
 
+    // Quem já tem período vigente não abre outra cobrança: o app mostrava a
+    // tela de pagamento de novo logo depois de pagar. Renovar é só depois de
+    // vencer — aí `assinatura_vigente` volta None.
+    if let Some((ativo, fim)) = assinatura_vigente(&state.db, auth.user_id()).await? {
+        return Err(AppError::Conflict(format!(
+            "seu Premium {ativo} já está ativo até {} — não precisa pagar de novo",
+            fim.format("%d/%m/%Y")
+        )));
+    }
+
     let (checkout_id, token) = sqlx::query_as::<_, (Uuid, String)>(
         "INSERT INTO premium_checkouts (user_id, plano, valor)
          VALUES ($1, $2, $3) RETURNING id, token",
@@ -683,6 +693,24 @@ pub async fn pagina_assinatura(
         ));
     }
 
+    // Link antigo (ou criado antes desta checagem) de quem já tem período:
+    // a página não pode oferecer uma segunda cobrança.
+    if let Some((ativo, fim)) = assinatura_vigente(&state.db, c.user_id).await? {
+        let acao = format!(
+            "<p class=\"aviso ok\">Seu Premium {ativo} já está ativo até {}.</p>\
+             <p><a href=\"kavelipay://premium/ok\">Voltar ao app</a></p>",
+            fim.format("%d/%m/%Y")
+        );
+        return Ok(crate::routes::charges::pagina(
+            "KAVELIPAY PREMIUM",
+            c.valor,
+            &format!("Plano {}", c.plano),
+            None,
+            "",
+            &acao,
+        ));
+    }
+
     let valor_num = c
         .valor
         .to_string()
@@ -713,6 +741,11 @@ pub async fn pagar_assinatura(
     if c.concluido {
         return Err(AppError::Conflict(
             "este pagamento já foi concluído".to_string(),
+        ));
+    }
+    if assinatura_vigente(&state.db, c.user_id).await?.is_some() {
+        return Err(AppError::Conflict(
+            "seu Premium já está ativo — não precisa pagar de novo".to_string(),
         ));
     }
 

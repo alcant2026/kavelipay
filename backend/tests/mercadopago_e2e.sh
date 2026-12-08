@@ -552,6 +552,20 @@ FIM2=$(curl -s "$BASE/billing/plano" -H "$AUTH" | get periodo_fim)
 check "webhook repetido do cartão não estende o período ($FIM1)" \
     "$([ "$FIM1" = "$FIM2" ] && echo true || echo false)"
 
+CODE=$(code -X POST "$BASE/billing/checkout" -H "$AUTH" \
+    -H 'content-type: application/json' -d '{"plano":"mensal"}')
+check "Premium ativo não abre checkout de novo (recebido $CODE)" \
+    "$([ "$CODE" = "409" ] && echo true || echo false)"
+CODE=$(code -X POST "$BASE/billing/checkout" -H "$AUTH" \
+    -H 'content-type: application/json' -d '{"plano":"anual"}')
+check "Premium ativo não abre upgrade (recebido $CODE)" \
+    "$([ "$CODE" = "409" ] && echo true || echo false)"
+
+# Renovação só depois de vencer: expira o período para testar o Pix anual.
+"${PSQL[@]}" -q -d "$DB" -c \
+    "UPDATE assinaturas SET periodo_fim = now() WHERE provider = 'mercadopago'"
+FIM1=$(curl -s "$BASE/billing/plano" -H "$AUTH" | get periodo_fim)
+
 # Pix: o Brick recebe o QR, o pagamento nasce pendente e o webhook confirma.
 CHECKOUT=$(curl -s -X POST "$BASE/billing/checkout" -H "$AUTH" \
     -H 'content-type: application/json' -d '{"plano":"anual"}')
