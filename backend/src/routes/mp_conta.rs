@@ -43,8 +43,8 @@ pub struct OAuth {
 // WebView. O `.br` manda direto para o login, que é o fluxo de verdade.
 const AUTORIZACAO: &str = "https://auth.mercadopago.com.br/authorization";
 
-/// O código de autorização vale 10 minutos; o state daqui vale o mesmo.
-const VALIDADE_STATE_MINUTOS: i64 = 10;
+/// O código de autorização vale 10 minutos; o state daqui vale 60 min (evita expirar no login).
+const VALIDADE_STATE_MINUTOS: i64 = 60;
 
 /// Renova o token um dia antes de vencer em vez de esperar o 401 aparecer no
 /// meio de um pagamento real.

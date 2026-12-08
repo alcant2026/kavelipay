@@ -31,6 +31,7 @@ use uuid::Uuid;
 use crate::error::{AppError, AppResult};
 use crate::ledger::{self, TransactionType};
 use crate::money::Money;
+use crate::routes::caixinhas::score_do_dono;
 use crate::state::AppState;
 
 /// Sentinela de "teto permanente" na coluna `mes`. Não usamos NULL porque em
@@ -662,6 +663,11 @@ pub struct ResumoCarteira {
     pub previsao_fim_mes: Money,
     /// Quantos boletos PENDING existem (para a tela dizer "3 contas em aberto").
     pub contas_pendentes: i64,
+    /// Score do usuário como responsável (dono de caixinhas). 0..=1000; base 500.
+    /// Só sobe se houver caixinhas como dono com membros ativos.
+    pub responsavel_score: i32,
+    /// Membros distintos com aporte confirmado nas caixinhas do usuário.
+    pub responsavel_evidencias: i32,
 }
 
 /// GET /wallet/resumo
@@ -692,18 +698,17 @@ pub async fn resumo_carteira(
                                // disponível menos as parcelas JÁ GERADAS de
                                // boletos recorrentes com due_date no futuro.
 
-    // Parcelas futuras de boletos recorrentes já gerados: PENDING com
-    // recurrence_key não nulo e due_date depois de hoje. Isso já está contado
-    // em `comprometido` (são PENDING), então NÃO desconta de novo — a previsão
-    // é simplesmente o disponível. O comentário fica para explicar por que o
-    // número é o mesmo: previsão honesta é "o que sobra se tudo que está em
-    // aberto for pago", e não uma projeção de gastos hipotéticos.
+    // Score do usuário como responsável (dono de caixinhas).
+    let (responsavel_score, responsavel_evidencias) = score_do_dono(&state.db, auth.user_id()).await?;
+
     Ok(Json(ResumoCarteira {
         saldo: Money::new(saldo),
         comprometido: Money::new(comprometido),
         disponivel: Money::new(disponivel),
         previsao_fim_mes: Money::new(previsao),
         contas_pendentes: qtd,
+        responsavel_score,
+        responsavel_evidencias,
     }))
 }
 

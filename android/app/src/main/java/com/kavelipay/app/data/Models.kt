@@ -631,6 +631,8 @@ data class ResumoCarteira(
     val disponivel: String,
     val previsaoFimMes: String,
     val contasPendentes: Int,
+    val responsavelScore: Int,
+    val responsavelEvidencias: Int,
 )
 
 fun JSONObject.paraResumo() = ResumoCarteira(
@@ -639,6 +641,8 @@ fun JSONObject.paraResumo() = ResumoCarteira(
     disponivel = optString("disponivel", "0.00"),
     previsaoFimMes = optString("previsao_fim_mes", "0.00"),
     contasPendentes = optInt("contas_pendentes"),
+    responsavelScore = optInt("responsavel_score", 500),
+    responsavelEvidencias = optInt("responsavel_evidencias", 0),
 )
 
 /** `GET /orcamentos`. `mes == null` = teto permanente. */

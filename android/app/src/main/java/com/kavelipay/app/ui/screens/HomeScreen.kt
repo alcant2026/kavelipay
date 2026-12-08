@@ -205,7 +205,7 @@ fun KpHomeScreen(
                 }
             }
 
-            // 1b. Resumo da carteira: disponível × comprometido. Derivado do
+            // 1b. Resumo da carteira: disponível × comprometido + score. Derivado do
             // ledger + boletos PENDING. Só aparece quando o resumo carregou —
             // a Home nunca mostra "R$ 0,00" provisório.
             estado.resumo?.let { resumo ->
@@ -231,6 +231,23 @@ fun KpHomeScreen(
                                 Spacer(Modifier.height(Spacing.xs))
                                 Text(
                                     "${resumo.contasPendentes} ${if (resumo.contasPendentes == 1) "conta em aberto" else "contas em aberto"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            // Score do responsável (se tiver caixinhas como dono).
+                            if (resumo.responsavelScore > 500 || resumo.responsavelEvidencias > 0) {
+                                Spacer(Modifier.height(Spacing.xs))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Seu score como responsável", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${resumo.responsavelScore}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Spacer(Modifier.height(Spacing.xs))
+                                Text(
+                                    "${resumo.responsavelEvidencias} ${if (resumo.responsavelEvidencias == 1) "membro com aporte" else "membros com aporte"} confirmado${if (resumo.responsavelEvidencias == 1) "" else "s"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
