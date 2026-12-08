@@ -573,7 +573,7 @@ main{background:#111114}#ok{background:#15301f;color:#8fdcae}}
 const mp = new MercadoPago("__CHAVE__", {locale: "pt-BR"});
 mp.bricks().create("payment", "brick", {
   initialization: {amount: __VALOR_NUM__, payer: {email: "__EMAIL__"}},
-  customization: {paymentMethods: {creditCard: "all", debitCard: "all", pix: "all"}},
+  customization: {paymentMethods: {creditCard: "all", debitCard: "all", bankTransfer: "all"}},
   callbacks: {
     // Sem onReady/onError o Brick 3.x fica no esqueleto para sempre.
     onReady: function () {},

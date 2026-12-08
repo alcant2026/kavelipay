@@ -11,6 +11,7 @@
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 
@@ -163,6 +164,8 @@ impl MercadoPago {
             .http
             .post(format!("{}/v1/payments", self.base_url))
             .bearer_auth(self.token()?)
+            // O Pix exige a chave; sem ela o Mercado Pago recusa o POST.
+            .header("X-Idempotency-Key", Uuid::new_v4().to_string())
             .json(&corpo)
             .send()
             .await
