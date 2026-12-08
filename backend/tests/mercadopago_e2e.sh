@@ -520,7 +520,7 @@ check "checkout devolve link público da tela de pagamento ($URL)" \
 
 PAG=$(curl -s "$URL")
 check "página tem o Payment Brick com a chave pública" \
-    "$(grep -q 'TEST-chave-publica' <<<"$PAG" && grep -q 'bricks().create' <<<"$PAG" && grep -q 'onReady' <<<"$PAG" && grep -q 'bankTransfer' <<<"$PAG" && echo true || echo false)"
+    "$(grep -q 'TEST-chave-publica' <<<"$PAG" && grep -q 'bricks().create' <<<"$PAG" && grep -q 'onReady' <<<"$PAG" && grep -q 'bankTransfer' <<<"$PAG" && grep -q 'qr_code_base64' <<<"$PAG" && echo true || echo false)"
 check "página mostra o preço vindo do banco (R\$ 9,90)" \
     "$(grep -q 'R\$ 9,90' <<<"$PAG" && echo true || echo false)"
 check "página não confia em preço do cliente (sem 0.01 no HTML)" \

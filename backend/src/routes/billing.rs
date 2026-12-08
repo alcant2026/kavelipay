@@ -553,16 +553,31 @@ h1{font-size:15px;font-weight:600;color:#666;margin:0 0 4px;text-align:center}
 .desc{font-size:15px;color:#666;margin:0 0 20px;text-align:center}
 #ok{margin-top:24px;padding:16px;border-radius:14px;background:#e8f6ee;color:#1a6b3c;text-align:center}
 #ok p{margin:0 0 14px;font-size:15px}
+#pix{margin-top:8px;text-align:center}
+#pix img{width:220px;height:220px;display:block;margin:12px auto}
+#pix code{display:block;margin:10px 0;padding:12px;border-radius:10px;background:#f5f5f7;
+color:#333;font-size:12px;word-break:break-all;text-align:left}
+#pix .copiar{width:100%;padding:13px;border:0;border-radius:12px;background:#eee;color:#111;
+font-weight:600;font-size:14px;cursor:pointer}
+#pix a{color:#7b2ff7}
 .voltar{display:block;padding:15px;border-radius:14px;background:#7b2ff7;color:#fff;
 text-decoration:none;font-weight:600}
 .rodape{margin-top:22px;font-size:12px;color:#999;text-align:center}
 @media(prefers-color-scheme:dark){body{background:#0e0e10;color:#f2f2f2}
-main{background:#111114}#ok{background:#15301f;color:#8fdcae}}
+main{background:#111114}#ok{background:#15301f;color:#8fdcae}
+#pix code{background:#1c1c1f;color:#ddd}#pix .copiar{background:#222;color:#f2f2f2}}
 </style></head><body><main>
 <h1>KaveliPay Premium</h1>
 <p class="valor">R$ __VALOR__</p>
 <p class="desc">Plano __PLANO__</p>
 <div id="brick"></div>
+<div id="pix" hidden>
+<p class="desc">Escaneie o QR ou copie o código Pix. O Premium libera sozinho depois do pagamento.</p>
+<img id="pix-qr" alt="QR Code Pix">
+<code id="pix-code"></code>
+<button type="button" class="copiar" id="pix-copiar">Copiar código Pix</button>
+<p class="rodape"><a href='#' id="pix-ja">Já paguei</a></p>
+</div>
 <div id="ok" hidden>
 <p>Pagamento confirmado. O Premium já está liberado.</p>
 <a class="voltar" href="kavelipay://premium/ok">Voltar ao app</a>
@@ -570,6 +585,22 @@ main{background:#111114}#ok{background:#15301f;color:#8fdcae}}
 <p class="rodape">Pagamento processado pelo Mercado Pago.</p>
 </main>
 <script>
+function mostrarPix(j) {
+  var d = (j.point_of_interaction && j.point_of_interaction.transaction_data) || {};
+  if (!d.qr_code && !d.qr_code_base64) return;
+  var img = document.getElementById("pix-qr");
+  if (d.qr_code_base64) {
+    img.src = d.qr_code_base64.indexOf("data:") === 0
+      ? d.qr_code_base64
+      : "data:image/png;base64," + d.qr_code_base64;
+    img.style.display = "block";
+  } else {
+    img.style.display = "none";
+  }
+  document.getElementById("pix-code").textContent = d.qr_code || "";
+  document.getElementById("brick").hidden = true;
+  document.getElementById("pix").hidden = false;
+}
 const mp = new MercadoPago("__CHAVE__", {locale: "pt-BR"});
 mp.bricks().create("payment", "brick", {
   initialization: {amount: __VALOR_NUM__, payer: {email: "__EMAIL__"}},
@@ -592,6 +623,8 @@ mp.bricks().create("payment", "brick", {
           if (j.status === "approved") {
             document.getElementById("brick").hidden = true;
             document.getElementById("ok").hidden = false;
+          } else if (j.status === "pending") {
+            mostrarPix(j);
           }
           return j;
         });
@@ -599,6 +632,20 @@ mp.bricks().create("payment", "brick", {
     },
   },
 });
+document.getElementById("pix-copiar").onclick = function () {
+  var el = document.getElementById("pix-code");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(el.textContent);
+  } else {
+    var r = document.createRange();
+    r.selectNodeContents(el);
+    var s = window.getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+  }
+  this.textContent = "Código copiado";
+};
+document.getElementById("pix-ja").onclick = function (e) { e.preventDefault(); location.reload(); };
 </script></body></html>"#;
 
 /// `GET /assinar/{token}` — tela de pagamento do premium. Pública: o token é
