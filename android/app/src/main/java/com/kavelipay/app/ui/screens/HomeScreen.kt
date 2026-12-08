@@ -235,8 +235,10 @@ fun KpHomeScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            // Score do responsável (se tiver caixinhas como dono).
-                            if (resumo.responsavelScore > 500 || resumo.responsavelEvidencias > 0) {
+                            // Score do responsável (se tiver caixinhas como dono
+                            // ou dívidas quitadas/atrasadas como participante).
+                            // Abaixo de 500 também mostra: é penalidade, não ausência.
+                            if (resumo.responsavelScore != 500 || resumo.responsavelEvidencias > 0) {
                                 Spacer(Modifier.height(Spacing.xs))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -247,7 +249,7 @@ fun KpHomeScreen(
                                 }
                                 Spacer(Modifier.height(Spacing.xs))
                                 Text(
-                                    "${resumo.responsavelEvidencias} ${if (resumo.responsavelEvidencias == 1) "membro com aporte" else "membros com aporte"} confirmado${if (resumo.responsavelEvidencias == 1) "" else "s"}",
+                                    "${resumo.responsavelEvidencias} ${if (resumo.responsavelEvidencias == 1) "evidência" else "evidências"} confirmada${if (resumo.responsavelEvidencias == 1) "" else "s"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

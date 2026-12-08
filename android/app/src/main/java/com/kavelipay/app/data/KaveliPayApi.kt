@@ -264,10 +264,12 @@ class KaveliPayApi(private val sessao: SessionStore) {
         description: String,
         totalAmount: String,
         parts: List<JSONObject>,
+        dueInDays: Int = 7,
     ): ItemSplit {
         val corpo = JSONObject()
             .put("description", description)
             .put("total_amount", totalAmount)
+            .put("due_in_days", dueInDays)
             .put("parts", JSONArray(parts))
         return ApiClient.post("/splits", corpo, token).paraItemSplit()
     }

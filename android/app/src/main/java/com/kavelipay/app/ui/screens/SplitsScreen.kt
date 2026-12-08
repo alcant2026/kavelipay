@@ -167,7 +167,8 @@ private fun LinhaSplit(split: ItemSplit, aoAbrirDetalhe: (String) -> Unit) {
             Spacer(Modifier.height(4.dp))
             Text(
                 "${split.partes.size} ${if (split.partes.size == 1) "pessoa" else "pessoas"}" +
-                    " · a receber R$ ${Money.brl(split.pendingAmount)}",
+                    " · a receber R$ ${Money.brl(split.pendingAmount)}" +
+                    (split.venceEm?.let { " · vence ${formatarData(it)}" } ?: ""),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -296,6 +297,13 @@ private fun LinhaParte(parte: ItemSplitParte, onQuitar: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
                 color = if (quitado) sem.receita else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            parte.participantScore?.let { score ->
+                Text(
+                    "Score KaveliPay: $score",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Text("R$ ${Money.brl(parte.amount)}", style = MaterialTheme.typography.bodyLarge)
         if (!quitado) {

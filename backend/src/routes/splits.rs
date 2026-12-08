@@ -10,6 +10,8 @@
 //! é o webhook do Mercado Pago, não a palavra do dono. O clique manual em
 //! `settle_part` continua existindo para quem pagou por fora (Pix direto).
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -33,6 +35,10 @@ pub struct NewSplit {
     pub parts: Vec<NewPart>,
     /// Classificação da despesa (opcional).
     pub category_id: Option<Uuid>,
+    /// Prazo para quitar, em dias (1..=365). Omitido = 7. É o vencimento que
+    /// o score do participante usa: sem ele, "não pagou" não tem régua.
+    #[serde(default)]
+    pub due_in_days: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +46,11 @@ pub struct NewPart {
     pub name: String,
     /// Valor que ESTE participante deve. A soma tem de fechar com o total.
     pub amount: Money,
+    /// E-mail da conta KaveliPay do participante (opcional). Com conta
+    /// existente, a parte é ligada ao usuário e entra no score dele;
+    /// sem conta, a divisão segue só com o nome (link público, sem score).
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -52,6 +63,12 @@ pub struct SplitPartResponse {
     /// Link https para o participante pagar sem ter o app. `None` quando já
     /// quitada — link aberto de parte paga só mostra "pagamento confirmado".
     pub link: Option<String>,
+    /// Usuário KaveliPay ligado à parte (pelo e-mail informado). `None`
+    /// quando o participante não tem conta — nome livre, sem score.
+    pub participant_user_id: Option<Uuid>,
+    /// Score atual do participante ligado, para o dono ver antes de dividir
+    /// de novo. Mesmo número que o participante vê na home dele.
+    pub participant_score: Option<i32>,
 }
 
 #[derive(Serialize)]
@@ -60,6 +77,9 @@ pub struct SplitResponse {
     pub description: String,
     pub total_amount: Money,
     pub currency: String,
+    /// Vencimento das partes (criação + prazo). Depois disto, parte aberta
+    /// derruba o score do participante ligado.
+    pub vence_em: chrono::DateTime<chrono::Utc>,
     pub parts: Vec<SplitPartResponse>,
     /// Soma das partes não quitadas — o que ainda precisa voltar.
     pub pending_amount: Money,
@@ -115,6 +135,41 @@ pub async fn create_split(
         )));
     }
 
+    let due_in_days = req.due_in_days.unwrap_or(7);
+    if !(1..=365).contains(&due_in_days) {
+        return Err(AppError::Validation("prazo deve ser entre 1 e 365 dias".into()));
+    }
+    let vence_em = chrono::Utc::now() + chrono::Duration::days(due_in_days);
+
+    // E-mail informado tem de ser conta existente: ligar a parte à pessoa
+    // errada por grafia parecida puniria/ganharia o score de outro usuário.
+    // Sem e-mail, a parte segue nome livre (link público, sem score).
+    let mut participantes: Vec<Option<Uuid>> = Vec::with_capacity(req.parts.len());
+    for p in &req.parts {
+        match p.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+            None => participantes.push(None),
+            Some(email) => {
+                let id = sqlx::query_scalar::<_, Uuid>(
+                    "SELECT id FROM users WHERE lower(email) = lower($1)",
+                )
+                .bind(email)
+                .fetch_optional(&state.db)
+                .await?;
+                let Some(id) = id else {
+                    return Err(AppError::Validation(format!(
+                        "participante com o e-mail {email} ainda não tem conta KaveliPay — peça o cadastro dele ou crie a divisão sem o e-mail"
+                    )));
+                };
+                if id == auth.user_id() {
+                    return Err(AppError::Validation(
+                        "você não pode ser participante da própria divisão".into(),
+                    ));
+                }
+                participantes.push(Some(id));
+            }
+        }
+    }
+
     let wallet = wallet_ativa(&state, auth.user_id()).await?;
 
     let mut tx = state.db.begin().await?;
@@ -137,25 +192,27 @@ pub async fn create_split(
 
     let split_id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO expense_splits
-             (wallet_id, description, total_amount, ledger_transaction_id)
-         SELECT w.id, $2, $3, $4 FROM wallets w WHERE w.id = $1
+             (wallet_id, description, total_amount, ledger_transaction_id, vence_em)
+         SELECT w.id, $2, $3, $4, $5 FROM wallets w WHERE w.id = $1
          RETURNING id",
     )
     .bind(wallet)
     .bind(description)
     .bind(req.total_amount.amount())
     .bind(transaction_id)
+    .bind(vence_em)
     .fetch_one(&mut *tx)
     .await?;
 
-    for p in &req.parts {
+    for (p, participante) in req.parts.iter().zip(participantes) {
         sqlx::query(
-            "INSERT INTO expense_split_parts (split_id, participant_name, owed_amount)
-             VALUES ($1, $2, $3)",
+            "INSERT INTO expense_split_parts (split_id, participant_name, owed_amount, participant_user_id)
+             VALUES ($1, $2, $3, $4)",
         )
         .bind(split_id)
         .bind(p.name.trim())
         .bind(p.amount.amount())
+        .bind(participante)
         .execute(&mut *tx)
         .await?;
     }
@@ -221,8 +278,18 @@ pub async fn list_splits(
 ) -> AppResult<Json<Vec<SplitResponse>>> {
     let wallet = wallet_ativa(&state, auth.user_id()).await?;
 
-    let splits = sqlx::query_as::<_, (Uuid, String, Decimal, String, chrono::DateTime<chrono::Utc>)>(
-        "SELECT id, description, total_amount, currency, created_at
+    let splits = sqlx::query_as::<
+        _,
+        (
+            Uuid,
+            String,
+            Decimal,
+            String,
+            chrono::DateTime<chrono::Utc>,
+            chrono::DateTime<chrono::Utc>,
+        ),
+    >(
+        "SELECT id, description, total_amount, currency, created_at, vence_em
            FROM expense_splits WHERE wallet_id = $1
           ORDER BY created_at DESC",
     )
@@ -232,8 +299,9 @@ pub async fn list_splits(
 
     let (saldo, _) = ledger::saldo(&state.db, wallet).await?;
     let mut out = Vec::with_capacity(splits.len());
+    let mut scores: HashMap<Uuid, i32> = HashMap::new();
 
-    for (id, desc, total, currency, created_at) in splits {
+    for (id, desc, total, currency, created_at, vence_em) in splits {
         let parts = sqlx::query_as::<
             _,
             (
@@ -243,9 +311,10 @@ pub async fn list_splits(
                 bool,
                 Option<chrono::DateTime<chrono::Utc>>,
                 String,
+                Option<Uuid>,
             ),
         >(
-            "SELECT id, participant_name, owed_amount, settled_at IS NOT NULL, settled_at, share_token
+            "SELECT id, participant_name, owed_amount, settled_at IS NOT NULL, settled_at, share_token, participant_user_id
                FROM expense_split_parts WHERE split_id = $1 ORDER BY created_at",
         )
         .bind(id)
@@ -258,20 +327,36 @@ pub async fn list_splits(
             .map(|p| p.2)
             .sum();
 
+        // Score do participante ligado, para o dono ver a ficha de quem deve.
+        // Cache por requisição: o mesmo participante em N divisões consulta 1x.
+        for p in &parts {
+            if let Some(uid) = p.6 {
+                if !scores.contains_key(&uid) {
+                    let (score, _) =
+                        crate::routes::caixinhas::score_do_dono(&state.db, uid).await?;
+                    scores.insert(uid, score);
+                }
+            }
+        }
+
         out.push(SplitResponse {
             id,
             description: desc,
             total_amount: Money::new(total),
             currency,
+            vence_em,
             parts: parts
                 .into_iter()
-                .map(|(pid, name, owed, settled, at, token)| SplitPartResponse {
+                .map(|(pid, name, owed, settled, at, token, participante)| SplitPartResponse {
                     id: pid,
                     name,
                     owed_amount: Money::new(owed),
                     is_settled: settled,
                     settled_at: at,
                     link: link_da_parte(&state, settled, &token),
+                    participant_score: participante
+                        .and_then(|uid| scores.get(&uid).copied()),
+                    participant_user_id: participante,
                 })
                 .collect(),
             pending_amount: Money::new(pendente),
@@ -286,8 +371,17 @@ pub async fn list_splits(
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 async fn buscar(state: &AppState, id: Uuid, wallet: Uuid) -> AppResult<SplitResponse> {
-    let row = sqlx::query_as::<_, (String, Decimal, String, chrono::DateTime<chrono::Utc>)>(
-        "SELECT description, total_amount, currency, created_at
+    let row = sqlx::query_as::<
+        _,
+        (
+            String,
+            Decimal,
+            String,
+            chrono::DateTime<chrono::Utc>,
+            chrono::DateTime<chrono::Utc>,
+        ),
+    >(
+        "SELECT description, total_amount, currency, created_at, vence_em
            FROM expense_splits WHERE id = $1 AND wallet_id = $2",
     )
     .bind(id)
@@ -305,9 +399,10 @@ async fn buscar(state: &AppState, id: Uuid, wallet: Uuid) -> AppResult<SplitResp
             bool,
             Option<chrono::DateTime<chrono::Utc>>,
             String,
+            Option<Uuid>,
         ),
     >(
-        "SELECT id, participant_name, owed_amount, settled_at IS NOT NULL, settled_at, share_token
+        "SELECT id, participant_name, owed_amount, settled_at IS NOT NULL, settled_at, share_token, participant_user_id
            FROM expense_split_parts WHERE split_id = $1 ORDER BY created_at",
     )
     .bind(id)
@@ -317,20 +412,36 @@ async fn buscar(state: &AppState, id: Uuid, wallet: Uuid) -> AppResult<SplitResp
     let pendente: Decimal = parts.iter().filter(|p| !p.3).map(|p| p.2).sum();
     let (saldo, _) = ledger::saldo(&state.db, wallet).await?;
 
+    // Score dos participantes ligados (mesmo número que eles veem na home).
+    let mut scores: HashMap<Uuid, i32> = HashMap::new();
+    for p in &parts {
+        if let Some(uid) = p.6 {
+            if !scores.contains_key(&uid) {
+                let (score, _) =
+                    crate::routes::caixinhas::score_do_dono(&state.db, uid).await?;
+                scores.insert(uid, score);
+            }
+        }
+    }
+
     Ok(SplitResponse {
         id,
         description: row.0,
         total_amount: Money::new(row.1),
         currency: row.2,
+        vence_em: row.4,
         parts: parts
             .into_iter()
-            .map(|(pid, name, owed, settled, at, token)| SplitPartResponse {
+            .map(|(pid, name, owed, settled, at, token, participante)| SplitPartResponse {
                 id: pid,
                 name,
                 owed_amount: Money::new(owed),
                 is_settled: settled,
                 settled_at: at,
                 link: link_da_parte(&state, settled, &token),
+                participant_user_id: participante,
+                participant_score: participante
+                    .and_then(|uid| scores.get(&uid).copied()),
             })
             .collect(),
         pending_amount: Money::new(pendente),

@@ -103,6 +103,22 @@ pub fn atraso_meses(competencia: Mes, pago_em: DateTime<Utc>) -> i32 {
     meses.max(0)
 }
 
+/// Meses INTEIROS de atraso desde um vencimento qualquer (divisão): pagar
+/// antes ou no instante do vencimento conta como em dia.
+pub fn meses_atraso_desde(vence: DateTime<Utc>, pago: DateTime<Utc>) -> i32 {
+    if pago <= vence {
+        return 0;
+    }
+    let mut meses = (pago.year() * 12 + pago.month() as i32)
+        - (vence.year() * 12 + vence.month() as i32);
+    if pago.day() < vence.day()
+        || (pago.day() == vence.day() && pago.time() < vence.time())
+    {
+        meses -= 1;
+    }
+    meses.max(0)
+}
+
 pub fn pontos_rendimento(atraso_meses: i32) -> i32 {
     (PONTOS_RENDIMENTO - PENALIDADE_POR_MES * atraso_meses.max(0)).max(0)
 }
@@ -167,6 +183,15 @@ mod tests {
         assert_eq!(atraso_meses(competencia, data(2027, 1, 9)), 0);
         assert_eq!(atraso_meses(competencia, data(2027, 1, 10)), 1);
         assert_eq!(atraso_meses(competencia, data(2027, 3, 15)), 3);
+    }
+
+    #[test]
+    fn atraso_desde_vencimento_conta_meses_inteiros() {
+        let vence = data(2026, 12, 8);
+        assert_eq!(meses_atraso_desde(vence, data(2026, 12, 8)), 0);
+        assert_eq!(meses_atraso_desde(vence, data(2027, 1, 7)), 0);
+        assert_eq!(meses_atraso_desde(vence, data(2027, 1, 9)), 1);
+        assert_eq!(meses_atraso_desde(vence, data(2027, 3, 15)), 3);
     }
 
     #[test]

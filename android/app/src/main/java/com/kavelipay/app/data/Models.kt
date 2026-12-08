@@ -119,6 +119,10 @@ data class ItemSplitParte(
     val settledAt: String?,
     /** Link público para o participante pagar no Mercado Pago. `null` quando quitada. */
     val link: String?,
+    /** Conta KaveliPay ligada pelo e-mail. `null` = nome livre, sem score. */
+    val participantUserId: String? = null,
+    /** Score atual do participante ligado (o mesmo que ele vê na home). */
+    val participantScore: Int? = null,
 )
 
 data class ItemSplit(
@@ -127,6 +131,8 @@ data class ItemSplit(
     val totalAmount: String,
     val pendingAmount: String,
     val partes: List<ItemSplitParte>,
+    /** Vencimento das partes (ISO). Aberta vencida derruba o score do ligado. */
+    val venceEm: String? = null,
 )
 
 data class ListaSplits(val itens: List<ItemSplit>)
@@ -332,7 +338,8 @@ fun JSONObject.paraItemSplit() = ItemSplit(
     description = optString("description"),
     totalAmount = optString("total_amount", "0.00"),
     pendingAmount = optString("pending_amount", "0.00"),
-    partes = optJSONArray("parts").paraObjetos { it.paraItemSplitParte() }
+    partes = optJSONArray("parts").paraObjetos { it.paraItemSplitParte() },
+    venceEm = anulavel("vence_em"),
 )
 
 fun JSONObject.paraItemSplitParte() = ItemSplitParte(
@@ -341,6 +348,8 @@ fun JSONObject.paraItemSplitParte() = ItemSplitParte(
     amount = optString("owed_amount", "0.00"),
     settledAt = anulavel("settled_at"),
     link = anulavel("link"),
+    participantUserId = anulavel("participant_user_id"),
+    participantScore = if (isNull("participant_score")) null else optInt("participant_score"),
 )
 
 // ── Charges ────────────────────────────────────────────────────────────────────

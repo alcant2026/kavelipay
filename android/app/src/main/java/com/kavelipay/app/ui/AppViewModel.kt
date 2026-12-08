@@ -924,7 +924,9 @@ fun carregarChargeQr(chargeId: String) {
     fun criarSplit(
         descricao: String,
         total: String,
-        partes: List<Pair<String, String>>,
+        // (nome, valor, e-mail da conta KaveliPay ou vazio = só o nome).
+        partes: List<Triple<String, String, String>>,
+        dueInDays: Int = 7,
         onOk: () -> Unit,
     ) {
         _estado.update { it.copy(enviando = true, erro = null) }
@@ -933,8 +935,10 @@ fun carregarChargeQr(chargeId: String) {
                 api.novaSplit(
                     description = descricao,
                     totalAmount = total,
-                    parts = partes.map { (nome, valor) ->
+                    dueInDays = dueInDays,
+                    parts = partes.map { (nome, valor, email) ->
                         JSONObject().put("name", nome).put("amount", valor)
+                            .apply { if (email.isNotBlank()) put("email", email.trim()) }
                     },
                 )
             }

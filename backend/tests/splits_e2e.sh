@@ -116,8 +116,8 @@ TXN=$(psql -v ON_ERROR_STOP=1 -q -X -t -A -d "$DB" -c \
 
 if "${PSQL[@]}" -d "$DB" >/dev/null 2>&1 <<SQL
 BEGIN;
-INSERT INTO expense_splits (wallet_id, description, total_amount, ledger_transaction_id)
-VALUES ('$WALLET', 'Dividida errada', 100.00, '$TXN') RETURNING id \gset
+INSERT INTO expense_splits (wallet_id, description, total_amount, ledger_transaction_id, vence_em)
+VALUES ('$WALLET', 'Dividida errada', 100.00, '$TXN', now() + interval '7 days') RETURNING id \gset
 INSERT INTO expense_split_parts (split_id, participant_name, owed_amount)
 SELECT :id, 'Fantasma', 90.00;
 COMMIT;
@@ -135,8 +135,8 @@ check "nada foi gravado pela tentativa direta ($QTD_AFTER)" \
 
 if "${PSQL[@]}" -d "$DB" >/dev/null 2>&1 <<SQL
 BEGIN;
-INSERT INTO expense_splits (wallet_id, description, total_amount, ledger_transaction_id)
-VALUES ('$WALLET', 'Sem ninguem', 100.00, '$TXN') RETURNING id \gset
+INSERT INTO expense_splits (wallet_id, description, total_amount, ledger_transaction_id, vence_em)
+VALUES ('$WALLET', 'Sem ninguem', 100.00, '$TXN', now() + interval '7 days') RETURNING id \gset
 COMMIT;
 SQL
 then
@@ -194,6 +194,41 @@ LISTA_BOB=$(curl -s "$BASE/splits" -H "$AUTH_B" | python3 -c \
     "import sys,json; print(len(json.load(sys.stdin)))")
 check "Bob não vê divisões da Alice ($LISTA_BOB)" \
     "$([ "$LISTA_BOB" = "0" ] && echo true || echo false)"
+
+echo
+echo "score de quem deve (conta ligada pelo e-mail)"
+
+SPLIT_SCORE=$(curl -s -X POST "$BASE/splits" -H "$AUTH" -H 'content-type: application/json' \
+    -d '{"description":"Almoço","total_amount":"20.00","due_in_days":7,"parts":[
+          {"name":"Bob","amount":"20.00","email":"bob@teste.com"}]}')
+ID_SCORE_SPLIT=$(get id <<<"$SPLIT_SCORE")
+SCORE_RESP=$(jget "['parts'][0]['participant_score']" <<<"$SPLIT_SCORE")
+check "parte ligada mostra o score atual do Bob (recebido $SCORE_RESP)" \
+    "$([ "$SCORE_RESP" = "500" ] && echo true || echo false)"
+check "resposta traz vence_em" \
+    "$([ -n "$(get vence_em <<<"$SPLIT_SCORE")" ] && echo true || echo false)"
+
+PART_BOB=$(jget "['parts'][0]['id']" <<<"$SPLIT_SCORE")
+curl -s -o /dev/null -X POST "$BASE/splits/$ID_SCORE_SPLIT/parts/$PART_BOB/settle" -H "$AUTH"
+SCORE_BOB=$(curl -s "$BASE/wallet/resumo" -H "$AUTH_B" | get responsavel_score)
+check "quitar em dia sobe o score do participante (esperado 525, recebido $SCORE_BOB)" \
+    "$([ "$SCORE_BOB" = "525" ] && echo true || echo false)"
+
+C_SEMCONTA=$(code -X POST "$BASE/splits" -H "$AUTH" -H 'content-type: application/json' \
+    -d '{"description":"Almoço 2","total_amount":"10.00","parts":[
+          {"name":"Fantasma","amount":"10.00","email":"fantasma@teste.com"}]}')
+check "e-mail sem conta KaveliPay é 422 (recebido $C_SEMCONTA)" \
+    "$([ "$C_SEMCONTA" = "422" ] && echo true || echo false)"
+
+SPLIT_ATRASO=$(curl -s -X POST "$BASE/splits" -H "$AUTH" -H 'content-type: application/json' \
+    -d '{"description":"Almoço 3","total_amount":"10.00","parts":[
+          {"name":"Bob","amount":"10.00","email":"bob@teste.com"}]}')
+ID_ATRASO=$(get id <<<"$SPLIT_ATRASO")
+psql -v ON_ERROR_STOP=1 -q -X -d "$DB" -c \
+    "UPDATE expense_splits SET vence_em = now() - interval '2 months' WHERE id='$ID_ATRASO'"
+SCORE_ATRASO=$(curl -s "$BASE/wallet/resumo" -H "$AUTH_B" | get responsavel_score)
+check "parte aberta vencida há 2 meses derruba o score (esperado 505, recebido $SCORE_ATRASO)" \
+    "$([ "$SCORE_ATRASO" = "505" ] && echo true || echo false)"
 
 echo
 echo "nada de transação desequilibrada"

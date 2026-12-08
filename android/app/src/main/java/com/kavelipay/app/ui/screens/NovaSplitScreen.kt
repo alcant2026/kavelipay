@@ -51,6 +51,7 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
 
     var descricao by rememberSaveable { mutableStateOf("") }
     var total by rememberSaveable { mutableStateOf("") }
+    var prazo by rememberSaveable { mutableStateOf("7") }
     var partes by remember {
         mutableStateOf(listOf(Parede("", ""), Parede("", "")))
     }
@@ -59,6 +60,7 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
     val somaPartes = somaDecimal(partes.map { it.valor })
     val totalNum = total.toBigDecimalOrNull()
     val fecha = totalNum != null && somaPartes != null && somaPartes == totalNum && partes.size >= 1 &&
+        prazo.toIntOrNull()?.let { it in 1..365 } == true &&
         partes.all { it.nome.isNotBlank() && it.valor.toBigDecimalOrNull()?.let { v -> v > java.math.BigDecimal.ZERO } == true }
 
     Scaffold(topBar = { CabecalhoComVoltar("Nova divisão", aoVoltar) }) { padding ->
@@ -100,6 +102,19 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
                             rotulo = "Ex.: Jantar de sábado",
                             imeAction = ImeAction.Done,
                         )
+                        Spacer(Modifier.height(Spacing.sm))
+                        KpCampo(
+                            valor = prazo,
+                            aoMudar = { novo -> prazo = novo.filter { it.isDigit() }.take(3) },
+                            rotulo = "Prazo para quitar (dias)",
+                            teclado = KeyboardType.Number,
+                            umaLinha = true,
+                        )
+                        Text(
+                            "Com o e-mail da conta KaveliPay, a parte entra no score da pessoa: paga em dia ganha, vence sem pagar perde.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -132,6 +147,16 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            Spacer(Modifier.height(Spacing.sm))
+                            KpCampo(
+                                valor = parte.email,
+                                aoMudar = { novo ->
+                                    partes = partes.toMutableList().also { it[i] = parte.copy(email = novo) }
+                                },
+                                rotulo = "E-mail KaveliPay (opcional, p/ score)",
+                                teclado = KeyboardType.Email,
+                                umaLinha = true,
+                            )
                             if (partes.size > 1) {
                                 KpBotaoSecundario(
                                     texto = "Remover ${parte.nome.ifBlank { "participante" }}",
@@ -198,7 +223,8 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
                         vm.criarSplit(
                             descricao = descricao.ifBlank { "Divisão de despesa" },
                             total = total,
-                            partes = partes.map { it.nome to it.valor },
+                            partes = partes.map { Triple(it.nome, it.valor, it.email) },
+                            dueInDays = prazo.toIntOrNull() ?: 7,
                             onOk = aoSalvar,
                         )
                     },
@@ -211,7 +237,7 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
     }
 }
 
-private data class Parede(val nome: String, val valor: String)
+private data class Parede(val nome: String, val valor: String, val email: String = "")
 
 /**
  * Soma exata de decimais em string.

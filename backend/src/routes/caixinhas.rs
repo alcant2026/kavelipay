@@ -1076,7 +1076,7 @@ pub async fn score_do_dono(db: &PgPool, dono: Uuid) -> AppResult<(i32, i32)> {
     .fetch_all(db)
     .await?;
 
-    let eventos: Vec<caixinha_score::Evento> = eventos_rows
+    let mut eventos: Vec<caixinha_score::Evento> = eventos_rows
         .into_iter()
         .filter_map(|(caixinha_id, tipo, pontos, membro_id)| {
             let Some(tipo) = caixinha_score::Tipo::do_banco(&tipo) else {
@@ -1127,7 +1127,53 @@ pub async fn score_do_dono(db: &PgPool, dono: Uuid) -> AppResult<(i32, i32)> {
         }
     }
 
-    let evidencias = sqlx::query_scalar::<_, i64>(
+    // Divisão: o mesmo usuário como participante devedor (ligado por e-mail
+    // na criação). Parte quitada soma como rendimento (em dia +25, atrasada
+    // desconta por mês); parte aberta e vencida penaliza por mês, no máximo
+    // 6 por divisão. Os tetos por par/caixinha do `calcular` valem com
+    // split_id no lugar de caixinha_id — mesmo freio anti-conluio.
+    let divisao_rows = sqlx::query_as::<_, (Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Uuid)>(
+        "SELECT p.split_id, s.vence_em, p.settled_at, w.user_id
+           FROM expense_split_parts p
+           JOIN expense_splits s ON s.id = p.split_id
+           JOIN wallets w ON w.id = s.wallet_id
+          WHERE p.participant_user_id = $1",
+    )
+    .bind(dono)
+    .fetch_all(db)
+    .await?;
+
+    let agora = Utc::now();
+    let mut donos_pagos: HashSet<Uuid> = HashSet::new();
+    let mut meses_por_split: HashMap<Uuid, i32> = HashMap::new();
+    for (split_id, vence, settled_at, dono_split) in divisao_rows {
+        match settled_at {
+            Some(pago_em) => {
+                donos_pagos.insert(dono_split);
+                eventos.push(caixinha_score::Evento {
+                    caixinha_id: split_id,
+                    membro_id: Some(dono_split),
+                    tipo: caixinha_score::Tipo::Ajuste,
+                    pontos: caixinha_score::pontos_rendimento(
+                        caixinha_score::meses_atraso_desde(vence, pago_em),
+                    ),
+                });
+            }
+            None if agora > vence => {
+                let meses = caixinha_score::meses_atraso_desde(vence, agora);
+                let entrada = meses_por_split.entry(split_id).or_default();
+                *entrada = (*entrada).max(meses);
+            }
+            None => {}
+        }
+    }
+    for (split_id, meses) in meses_por_split {
+        if meses > 0 {
+            penalidades.push((split_id, caixinha_score::penalidade_atraso(meses)));
+        }
+    }
+
+    let evidencias_caixinha = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(DISTINCT m.membro_user_id)::int8
            FROM caixinha_movimentos m
            JOIN caixinhas c ON c.id = m.caixinha_id
@@ -1137,6 +1183,10 @@ pub async fn score_do_dono(db: &PgPool, dono: Uuid) -> AppResult<(i32, i32)> {
     .bind(dono)
     .fetch_one(db)
     .await?;
+
+    // Evidência para passar do teto de 600: o maior dos dois lados (mesma
+    // pessoa nos dois papéis conta uma vez só, a favor da cautela).
+    let evidencias = evidencias_caixinha.max(donos_pagos.len() as i64);
 
     Ok((
         caixinha_score::calcular(&eventos, &penalidades, evidencias),
