@@ -169,6 +169,7 @@ fn pagina_conectado() -> Html<String> {
     Html(r#"<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="0;url=kavelipay://mercadopago/conectado">
 <title>Conta conectada · KaveliPay</title>
 <style>
 :root{color-scheme:light dark}
