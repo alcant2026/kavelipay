@@ -124,6 +124,8 @@ dependencies {
     // Instala o perfil de arranque no primeiro uso do app (Android 7+).
     implementation("androidx.profileinstaller:profileinstaller:1.3.0")
     implementation("androidx.activity:activity-compose:1.8.2")
+    // OAuth do Mercado Pago: Custom Tab abre sobre o app, sem trocar de app.
+    implementation("androidx.browser:browser:1.8.0")
     // Trava por biometria; `fragment` é exigência do BiometricPrompt.
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.6.2")

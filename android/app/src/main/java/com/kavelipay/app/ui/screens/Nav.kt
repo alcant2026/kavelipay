@@ -1,11 +1,11 @@
 package com.kavelipay.app.ui.screens
 
-import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -387,8 +387,10 @@ private fun KpDialogoConexaoMp(vm: AppViewModel) {
     val contexto = LocalContext.current
 
     LaunchedEffect(url) {
-        val abrir = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        if (runCatching { contexto.startActivity(abrir) }.isFailure) {
+        // Custom Tab: o login do MP abre sobre o app, sem trocar para outro app.
+        // Sem navegador compatível, o próprio launchUrl cai no navegador padrão.
+        val abrir = CustomTabsIntent.Builder().build()
+        if (runCatching { abrir.launchUrl(contexto, Uri.parse(url)) }.isFailure) {
             Toast.makeText(contexto, "Nenhum navegador instalado.", Toast.LENGTH_LONG).show()
         }
         vm.fecharConexaoMp()
