@@ -238,6 +238,7 @@ impl MercadoPago {
     pub async fn criar_pagamento(
         &self,
         mut corpo: serde_json::Value,
+        dono: Option<&str>,
     ) -> AppResult<serde_json::Value> {
         if let Some(url) = &self.notification_url {
             corpo["notification_url"] = json!(url);
@@ -246,7 +247,7 @@ impl MercadoPago {
         let resposta = self
             .http
             .post(format!("{}/v1/payments", self.base_url))
-            .bearer_auth(self.token()?)
+            .bearer_auth(self.token_de(dono)?)
             // O Pix exige a chave; sem ela o Mercado Pago recusa o POST.
             .header("X-Idempotency-Key", Uuid::new_v4().to_string())
             .json(&corpo)
@@ -341,6 +342,34 @@ impl MercadoPago {
         Ok(Preferencia {
             id: id.to_string(),
             init_point: self.checkout_url(id, dono.is_none()),
+        })
+    }
+
+    /// JSON cru do pagamento (Brick): o `pagamento()` tipado não tem o QR do
+    /// Pix, e a página precisa dele ao reabrir um Pix pendente já criado.
+    pub async fn pagamento_bruto(
+        &self,
+        id: &str,
+        dono: Option<&str>,
+    ) -> AppResult<serde_json::Value> {
+        let resposta = self
+            .http
+            .get(format!("{}/v1/payments/{id}", self.base_url))
+            .bearer_auth(self.token_de(dono)?)
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("mercadopago: {e}")))?;
+
+        let status = resposta.status();
+        let texto = resposta.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(AppError::Internal(anyhow::anyhow!(
+                "mercadopago: consulta de pagamento falhou ({status}): {texto}"
+            )));
+        }
+
+        serde_json::from_str(&texto).map_err(|e| {
+            AppError::Internal(anyhow::anyhow!("mercadopago: resposta inválida: {e}"))
         })
     }
 

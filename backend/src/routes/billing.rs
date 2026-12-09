@@ -762,7 +762,7 @@ pub async fn pagar_assinatura(
     corpo["external_reference"] = serde_json::json!(format!("plano:{}", c.id));
     corpo["payer"]["email"] = serde_json::json!(c.email);
 
-    let pago = state.mp.criar_pagamento(corpo).await?;
+    let pago = state.mp.criar_pagamento(corpo, None).await?;
 
     if pago.get("status").and_then(|v| v.as_str()) == Some("approved") {
         let pagamento_id = pago

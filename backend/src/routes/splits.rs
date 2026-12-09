@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::response::{Html, Redirect};
+use axum::response::Html;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -611,14 +611,35 @@ pub async fn pagina_parte(
     let p = por_token_parte(&state, &token).await?;
 
     let conectada = crate::routes::mp_conta::conectada(&state, p.dono).await;
+
+    // Brick na própria página, igual à cobrança e ao Premium.
+    if !p.settled && conectada {
+        return match state.mp.public_key() {
+            Some(chave) => Ok(charges::pagina_brick(
+                "DIVISÃO",
+                p.owed_amount,
+                &format!("{} · {}", p.name, p.description),
+                &format!("/cobranca/parte/{token}/pagar"),
+                chave,
+            )),
+            None => Ok(charges::pagina(
+                "DIVISÃO",
+                p.owed_amount,
+                &format!("{} · {}", p.name, p.description),
+                p.cobrador.as_deref(),
+                "",
+                "<p class=\"aviso\">Não deu para carregar o pagamento. Tente de novo em instantes.</p>",
+            )),
+        };
+    }
+
     let acao = if p.settled {
         "<p class=\"aviso ok\">Pagamento confirmado.</p>"
     } else if !conectada {
         "<p class=\"aviso\">Quem dividiu ainda não conectou a conta do Mercado Pago. \
          Combine o Pix direto — o link volta a funcionar depois da conexão.</p>"
     } else {
-        "<form method=\"post\"><button type=\"submit\">Pagar com Mercado Pago</button></form>
-         <p class=\"pe\">Pix ou cartão, na página do Mercado Pago.</p>"
+        "<p class=\"aviso\">Não deu para carregar o pagamento. Tente de novo em instantes.</p>"
     };
 
     Ok(charges::pagina(
@@ -631,70 +652,83 @@ pub async fn pagina_parte(
     ))
 }
 
-/// POST /cobranca/parte/{token}/pagar — cria (ou reaproveita) a preferência e
-/// manda o participante para o Checkout Pro.
+/// POST /cobranca/parte/{token}/pagar — cria o pagamento do Brick na conta
+/// de quem dividiu. Público: o participante não tem conta nem sessão.
 pub async fn pagar_pela_parte(
     State(state): State<AppState>,
     Path(token): Path<String>,
-) -> AppResult<Redirect> {
+    Json(mut corpo): Json<serde_json::Value>,
+) -> AppResult<Json<serde_json::Value>> {
     let p = por_token_parte(&state, &token).await?;
-    if p.settled || !crate::routes::mp_conta::conectada(&state, p.dono).await {
-        return Ok(Redirect::to(&format!("/cobranca/parte/{token}/pagar")));
+    if p.settled {
+        return Err(AppError::Conflict("esta cota já foi paga".to_string()));
     }
 
-    let existente = |id: String| Ok(Redirect::to(&state.mp.checkout_url(&id, false)));
-    let salva = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT mp_preference_id FROM expense_split_parts WHERE id = $1",
+    // Mesma razão da cobrança: sem token do dono, o pagamento usaria a conta
+    // da aplicação e o dinheiro de terceiro entraria nela.
+    let Some(dono) = crate::routes::mp_conta::token_do_dono(&state, p.dono).await? else {
+        return Err(AppError::Validation(
+            "Quem dividiu ainda não conectou a conta do Mercado Pago.".to_string(),
+        ));
+    };
+
+    // Pix já criado numa tentativa anterior: devolve o mesmo pagamento.
+    let existente = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT mp_payment_id FROM expense_split_parts WHERE id = $1",
     )
     .bind(p.id)
     .fetch_one(&state.db)
     .await?;
-    if let Some(id) = salva {
-        return existente(id);
+    if let Some(pid) = existente {
+        return Ok(Json(state.mp.pagamento_bruto(&pid, Some(&dono)).await?));
     }
 
-    // Mesma razão da cobrança: sem token do dono, a preferência usaria a conta
-    // da aplicação e o dinheiro de terceiro entraria nela.
-    let Some(dono) = crate::routes::mp_conta::token_do_dono(&state, p.dono).await? else {
-        return Ok(Redirect::to(&format!("/cobranca/parte/{token}/pagar")));
-    };
+    // Fronteira de confiança: o aparelho manda o meio de pagamento, nunca o
+    // preço nem a quem o dinheiro se refere.
+    corpo["transaction_amount"] = serde_json::json!(
+        p.owed_amount
+            .to_string()
+            .parse::<f64>()
+            .map_err(|e| AppError::InvalidAmount(format!("valor inválido: {e}")))?
+    );
+    corpo["description"] = serde_json::json!(format!("{} · {}", p.name, p.description));
+    corpo["external_reference"] = serde_json::json!(format!("parte:{}", p.id));
+    let taxa = crate::mercadopago::taxa_da_transacao(p.owed_amount);
+    if taxa > Decimal::ZERO {
+        corpo["marketplace_fee"] = serde_json::json!(
+            taxa.to_string()
+                .parse::<f64>()
+                .map_err(|e| AppError::InvalidAmount(format!("valor inválido: {e}")))?
+        );
+    }
 
-    // shortcut: os tetos de `routes::charges::checar_limites` valem só para
-    // cobrança; uma divisão com total alto ainda passa. Aplicar os mesmos
-    // tetos em `create_split` se a fraude por divisão aparecer em produção.
-    let preferencia = state
-        .mp
-        .criar_preferencia(
-            &format!("parte:{}", p.id),
-            &format!("{} · {}", p.name, p.description),
-            p.owed_amount,
-            "BRL",
-            &format!("{}/cobranca/parte/{token}/pagar", state.public_base_url),
-            Some(&dono),
-            Some(crate::mercadopago::taxa_da_transacao(p.owed_amount)),
-        )
-        .await?;
+    let pago = state.mp.criar_pagamento(corpo, Some(&dono)).await?;
 
-    // Só grava se ainda não houver preferência: dois POSTs simultâneos não
-    // podem deixar duas preferências pagáveis para a mesma cota (o pagador
-    // poderia pagar duas vezes e o segundo webhook não teria o que quitar).
-    let gravada = sqlx::query(
-        "UPDATE expense_split_parts SET mp_preference_id = $2
-          WHERE id = $1 AND mp_preference_id IS NULL",
-    )
-    .bind(p.id)
-    .bind(&preferencia.id)
-    .execute(&state.db)
-    .await?;
-    if gravada.rows_affected() == 0 {
-        let atual = sqlx::query_scalar::<_, String>(
-            "SELECT mp_preference_id FROM expense_split_parts WHERE id = $1",
+    let pagamento_id = pago
+        .get("id")
+        .map(|v| v.to_string().trim_matches('"').to_string())
+        .unwrap_or_default();
+    if !pagamento_id.is_empty() {
+        // Só grava se ainda não houver pagamento: dois POSTs simultâneos não
+        // podem deixar dois pagamentos pendentes para a mesma cota.
+        let gravada = sqlx::query(
+            "UPDATE expense_split_parts SET mp_payment_id = $2
+              WHERE id = $1 AND mp_payment_id IS NULL",
         )
         .bind(p.id)
-        .fetch_one(&state.db)
+        .bind(&pagamento_id)
+        .execute(&state.db)
         .await?;
-        return existente(atual);
+        if gravada.rows_affected() == 0 {
+            let atual = sqlx::query_scalar::<_, String>(
+                "SELECT mp_payment_id FROM expense_split_parts WHERE id = $1",
+            )
+            .bind(p.id)
+            .fetch_one(&state.db)
+            .await?;
+            return Ok(Json(state.mp.pagamento_bruto(&atual, Some(&dono)).await?));
+        }
     }
 
-    Ok(Redirect::to(&preferencia.init_point))
+    Ok(Json(pago))
 }

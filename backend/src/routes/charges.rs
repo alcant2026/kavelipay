@@ -13,7 +13,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{Html, Redirect};
+use axum::response::Html;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -443,6 +443,7 @@ pub(crate) fn pagina(
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{titulo} · KaveliPay</title>
+<link rel="icon" href="data:,">
 <style>
 :root{{color-scheme:light dark}}
 body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
@@ -485,6 +486,141 @@ main{{background:#1b1b1f;box-shadow:none}}.aviso{{background:#3a2b12;color:#f0c2
     ))
 }
 
+/// Página de pagamento com Payment Brick (mesma tela do Premium): o
+/// Checkout Pro hospedado recusava a finalização ("revise o método de
+/// pagamento") para qualquer meio. O Brick roda aqui dentro e o POST cria o
+/// pagamento direto na conta de quem cobra; o webhook confirma depois.
+const PAGINA_BRICK: &str = r#"<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>__TITULO__ · KaveliPay</title>
+<script src="https://sdk.mercadopago.com/js/v2"></script>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;background:#f5f5f7;
+font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111}
+main{background:#fff;max-width:440px;margin:0 auto;min-height:100vh;padding:24px 20px 32px;
+box-sizing:border-box}
+h1{font-size:15px;font-weight:600;color:#666;margin:0 0 4px;text-align:center}
+.valor{font-size:34px;font-weight:700;margin:6px 0 2px;letter-spacing:-1px;text-align:center}
+.desc{font-size:15px;color:#666;margin:0 0 20px;text-align:center}
+#ok{margin-top:24px;padding:16px;border-radius:14px;background:#e8f6ee;color:#1a6b3c;text-align:center}
+#ok p{margin:0 0 14px;font-size:15px}
+#pix{margin-top:8px;text-align:center}
+#pix img{width:220px;height:220px;display:block;margin:12px auto}
+#pix code{display:block;margin:10px 0;padding:12px;border-radius:10px;background:#f5f5f7;
+color:#333;font-size:12px;word-break:break-all;text-align:left}
+#pix .copiar{width:100%;padding:13px;border:0;border-radius:12px;background:#eee;color:#111;
+font-weight:600;font-size:14px;cursor:pointer}
+#pix a{color:#7b2ff7}
+.rodape{margin-top:22px;font-size:12px;color:#999;text-align:center}
+@media(prefers-color-scheme:dark){body{background:#0e0e10;color:#f2f2f2}
+main{background:#111114}#ok{background:#15301f;color:#8fdcae}
+#pix code{background:#1c1c1f;color:#ddd}#pix .copiar{background:#222;color:#f2f2f2}}
+</style></head><body><main>
+<h1>__TITULO__</h1>
+<p class="valor">R$ __VALOR__</p>
+<p class="desc">__DESC__</p>
+<div id="brick"></div>
+<div id="pix" hidden>
+<p class="desc">Escaneie o QR ou copie o código Pix. Assim que o Mercado Pago confirmar, o recebimento é registrado automaticamente.</p>
+<img id="pix-qr" alt="QR Code Pix">
+<code id="pix-code"></code>
+<button type="button" class="copiar" id="pix-copiar">Copiar código Pix</button>
+<p class="rodape"><a href='#' id="pix-ja">Já paguei</a></p>
+</div>
+<div id="ok" hidden>
+<p>Pagamento confirmado.</p>
+</div>
+<p class="rodape">Pagamento processado pelo Mercado Pago.</p>
+</main>
+<script>
+function mostrarPix(j) {
+  var d = (j.point_of_interaction && j.point_of_interaction.transaction_data) || {};
+  if (!d.qr_code && !d.qr_code_base64) return;
+  var img = document.getElementById("pix-qr");
+  if (d.qr_code_base64) {
+    img.src = d.qr_code_base64.indexOf("data:") === 0
+      ? d.qr_code_base64
+      : "data:image/png;base64," + d.qr_code_base64;
+    img.style.display = "block";
+  } else {
+    img.style.display = "none";
+  }
+  document.getElementById("pix-code").textContent = d.qr_code || "";
+  document.getElementById("brick").hidden = true;
+  document.getElementById("pix").hidden = false;
+}
+const mp = new MercadoPago("__CHAVE__", {locale: "pt-BR"});
+mp.bricks().create("payment", "brick", {
+  initialization: {amount: __VALOR_NUM__},
+  customization: {paymentMethods: {creditCard: "all", debitCard: "all", bankTransfer: "all"}},
+  callbacks: {
+    onReady: function () {},
+    onError: function () {
+      document.getElementById("brick").innerHTML =
+        '<p style="text-align:center;padding:24px 0">Não deu para carregar o pagamento. Feche e tente de novo.</p>';
+    },
+    onSubmit: function (dados) {
+      return fetch("__PAGAR__", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(dados.formData),
+      }).then(function (r) {
+        return r.json().then(function (j) {
+          if (!r.ok) throw new Error(j.erro || "Não deu para pagar agora.");
+          if (j.status === "approved") {
+            document.getElementById("brick").hidden = true;
+            document.getElementById("ok").hidden = false;
+          } else if (j.status === "pending") {
+            mostrarPix(j);
+          }
+          return j;
+        });
+      });
+    },
+  },
+});
+document.getElementById("pix-copiar").onclick = function () {
+  var el = document.getElementById("pix-code");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(el.textContent);
+  } else {
+    var r = document.createRange();
+    r.selectNodeContents(el);
+    var s = window.getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+  }
+  this.textContent = "Código copiado";
+};
+document.getElementById("pix-ja").onclick = function (e) { e.preventDefault(); location.reload(); };
+</script></body></html>"#;
+
+/// Página Brick parametrizável: usada pela cobrança e pela cota de divisão.
+pub(crate) fn pagina_brick(
+    titulo: &str,
+    valor: Decimal,
+    descricao: &str,
+    pagar_url: &str,
+    chave: &str,
+) -> Html<String> {
+    Html(
+        PAGINA_BRICK
+            .replace("__TITULO__", &escapar(titulo))
+            .replace("__VALOR__", &format!("{:.2}", valor).replace('.', ","))
+            .replace("__DESC__", &escapar(descricao))
+            .replace("__VALOR_NUM__", &valor.to_string())
+            .replace(
+                "__CHAVE__",
+                &chave.replace('\\', "\\\\").replace('"', "\\\""),
+            )
+            .replace("__PAGAR__", &pagar_url.replace('\\', "\\\\").replace('"', "\\\""))
+            .to_string(),
+    )
+}
+
 /// GET /cobranca/{token}/pagar — página pública de pagamento.
 ///
 /// É o endereço que se manda por WhatsApp: abre no navegador, sem app e sem
@@ -497,12 +633,35 @@ pub async fn pagina_pagamento(
     let c = por_token(&state, &token).await?;
 
     let conectada = crate::routes::mp_conta::conectada(&state, c.dono).await;
+
+    // Brick na própria página (mesmo caminho do Premium): o Checkout Pro
+    // hospedado recusava a finalização ("revise o método de pagamento") para
+    // qualquer meio. A confirmação continua vindo do webhook.
+    if c.status == "PENDING" && conectada {
+        return match state.mp.public_key() {
+            Some(chave) => Ok(pagina_brick(
+                "COBRANÇA",
+                c.amount,
+                &c.description,
+                &format!("/cobranca/{token}/pagar"),
+                chave,
+            )),
+            None => Ok(pagina(
+                "COBRANÇA",
+                c.amount,
+                &c.description,
+                c.cobrador.as_deref(),
+                "",
+                "<p class=\"aviso\">Não deu para carregar o pagamento. Tente de novo em instantes.</p>",
+            )),
+        };
+    }
+
     let acao = if c.status == "PENDING" && !conectada {
         "<p class=\"aviso\">Quem cobrou ainda não conectou a conta do Mercado Pago. \
          Peça o Pix direto ou avise que o link volta a funcionar depois da conexão.</p>"
     } else if c.status == "PENDING" {
-        "<form method=\"post\"><button type=\"submit\">Pagar com Mercado Pago</button></form>
-         <p class=\"pe\">Pix ou cartão, na página do Mercado Pago.</p>"
+        "<p class=\"aviso\">Não deu para carregar o pagamento. Tente de novo em instantes.</p>"
     } else {
         // Reabrir o link de uma cobrança já resolvida não deve oferecer pagamento
         // de novo — o pior erro possível numa cobrança é cobrar duas vezes.
@@ -540,60 +699,80 @@ pub async fn pagina_pagamento(
     ))
 }
 
-/// POST /cobranca/{token}/pagar — cria (ou reaproveita) a preferência e manda
-/// o pagador para o Checkout Pro. Público: quem paga não tem conta nem sessão.
+/// POST /cobranca/{token}/pagar — cria o pagamento do Brick na conta do dono.
+/// Público: quem paga não tem conta nem sessão. O valor, a descrição, a
+/// referência e a comissão vêm do banco, nunca do formulário.
 pub async fn pagar_pela_pagina(
     State(state): State<AppState>,
     Path(token): Path<String>,
-) -> AppResult<Redirect> {
+    Json(mut corpo): Json<serde_json::Value>,
+) -> AppResult<Json<serde_json::Value>> {
     let token = normalizar_token(&token)?;
     let c = por_token(&state, &token).await?;
-    if c.status != "PENDING" || !crate::routes::mp_conta::conectada(&state, c.dono).await {
-        return Ok(Redirect::to(&format!("/cobranca/{token}/pagar")));
+    if c.status != "PENDING" {
+        return Err(AppError::Conflict(
+            "esta cobrança já foi paga ou cancelada".to_string(),
+        ));
     }
 
-    // Reaproveita a preferência já gerada: dois cliques no botão não devem
-    // criar duas preferências para a mesma cobrança.
+    // Sem token do dono, o pagamento cairia no token da aplicação e o
+    // dinheiro do usuário entraria na conta do KaveliPay — o oposto da
+    // fronteira "não custodia dinheiro".
+    let Some(dono) = crate::routes::mp_conta::token_do_dono(&state, c.dono).await? else {
+        return Err(AppError::Validation(
+            "Quem cobrou ainda não conectou a conta do Mercado Pago.".to_string(),
+        ));
+    };
+
+    // Pix já criado numa tentativa anterior: devolve o mesmo pagamento (com
+    // o QR) em vez de criar outro — dois Pix pendentes pagáveis cobrariam 2x.
     let existente = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT mp_preference_id FROM charges WHERE id = $1",
+        "SELECT mp_payment_id FROM charges WHERE id = $1",
     )
     .bind(c.id)
     .fetch_one(&state.db)
     .await?;
-    if let Some(id) = existente {
-        return Ok(Redirect::to(&state.mp.checkout_url(&id, false)));
+    if let Some(pid) = existente {
+        return Ok(Json(state.mp.pagamento_bruto(&pid, Some(&dono)).await?));
     }
 
-    // A conta pode ser desconectada entre a checagem acima e esta linha. Sem
-    // token do dono, `criar_preferencia` cairia no token da aplicação e o
-    // dinheiro do usuário entraria na conta do KaveliPay — o oposto da
-    // fronteira "não custodia dinheiro".
-    let Some(dono) = crate::routes::mp_conta::token_do_dono(&state, c.dono).await? else {
-        return Ok(Redirect::to(&format!("/cobranca/{token}/pagar")));
-    };
+    // Fronteira de confiança: o aparelho manda o meio de pagamento, nunca o
+    // preço nem a quem o dinheiro se refere.
+    corpo["transaction_amount"] = serde_json::json!(
+        c.amount
+            .to_string()
+            .parse::<f64>()
+            .map_err(|e| AppError::InvalidAmount(format!("valor inválido: {e}")))?
+    );
+    corpo["description"] = serde_json::json!(c.description);
+    corpo["external_reference"] = serde_json::json!(c.id.to_string());
+    let taxa = crate::mercadopago::taxa_da_transacao(c.amount);
+    if taxa > Decimal::ZERO {
+        corpo["marketplace_fee"] = serde_json::json!(
+            taxa.to_string()
+                .parse::<f64>()
+                .map_err(|e| AppError::InvalidAmount(format!("valor inválido: {e}")))?
+        );
+    }
 
-    let preferencia = state
-        .mp
-        .criar_preferencia(
-            &c.id.to_string(),
-            &c.description,
-            c.amount,
-            &c.currency,
-            &format!("kavelipay://cobranca/{token}"),
-            Some(&dono),
-            Some(crate::mercadopago::taxa_da_transacao(c.amount)),
+    let pago = state.mp.criar_pagamento(corpo, Some(&dono)).await?;
+
+    let pagamento_id = pago
+        .get("id")
+        .map(|v| v.to_string().trim_matches('"').to_string())
+        .unwrap_or_default();
+    if !pagamento_id.is_empty() {
+        sqlx::query(
+            "UPDATE charges SET mp_payment_id = $2, updated_at = now()
+              WHERE id = $1 AND mp_payment_id IS NULL",
         )
+        .bind(c.id)
+        .bind(&pagamento_id)
+        .execute(&state.db)
         .await?;
+    }
 
-    sqlx::query(
-        "UPDATE charges SET mp_preference_id = $2, updated_at = now() WHERE id = $1",
-    )
-    .bind(c.id)
-    .bind(&preferencia.id)
-    .execute(&state.db)
-    .await?;
-
-    Ok(Redirect::to(&preferencia.init_point))
+    Ok(Json(pago))
 }
 
 /// POST /charges/{id}/receive
@@ -768,7 +947,7 @@ pub async fn link_pagamento(
     .await?
     .ok_or(AppError::NaoEncontrado("Cobrança não encontrada.".into()))?;
 
-    let (status, amount, description, currency, share_token) = linha;
+    let (status, _amount, _description, _currency, share_token) = linha;
     if status != "PENDING" {
         return Err(AppError::Conflict(format!(
             "cobrança já está {status}; só PENDING pode ser paga"
@@ -781,7 +960,7 @@ pub async fn link_pagamento(
 
     // Sem conta conectada não há para onde mandar o dinheiro: pedir a
     // conexão é melhor que cobrar na conta errada.
-    let dono = crate::routes::mp_conta::token_do_dono(&state, auth.user_id())
+    let _dono = crate::routes::mp_conta::token_do_dono(&state, auth.user_id())
         .await?
         .ok_or_else(|| {
             AppError::Validation(
@@ -789,32 +968,12 @@ pub async fn link_pagamento(
             )
         })?;
 
-    let preferencia = state
-        .mp
-        .criar_preferencia(
-            &id.to_string(),
-            &description,
-            amount,
-            &currency,
-            &format!("kavelipay://cobranca/{token}"),
-            Some(&dono),
-            Some(crate::mercadopago::taxa_da_transacao(amount)),
-        )
-        .await?;
-
-    sqlx::query(
-        "UPDATE charges SET mp_preference_id = $3, updated_at = now()
-          WHERE id = $1 AND wallet_id = $2",
-    )
-    .bind(id)
-    .bind(wallet)
-    .bind(&preferencia.id)
-    .execute(&state.db)
-    .await?;
-
     Ok(Json(LinkPagamento {
-        preference_id: preferencia.id,
-        init_point: preferencia.init_point,
+        preference_id: String::new(),
+        init_point: format!(
+            "{}/cobranca/{token}/pagar",
+            state.public_base_url
+        ),
     }))
 }
 
@@ -917,7 +1076,7 @@ pub async fn webhook(
         let Some((nome, valor, quitada, split_id, wallet, ja_pago, user_id, status)) = linha else {
             return Ok(StatusCode::OK);
         };
-        if quitada || ja_pago.is_some() {
+        if quitada || ja_pago.as_deref().is_some_and(|ja| ja != pagamento_id) {
             return Ok(StatusCode::OK);
         }
 
@@ -1016,7 +1175,7 @@ pub async fn webhook(
     let Some((status, amount, description, wallet, user_id, ja_pago, wallet_status)) = linha else {
         return Ok(StatusCode::OK);
     };
-    if status != "PENDING" || ja_pago.is_some() {
+    if status != "PENDING" || ja_pago.as_deref().is_some_and(|ja| ja != pagamento_id) {
         return Ok(StatusCode::OK);
     }
 

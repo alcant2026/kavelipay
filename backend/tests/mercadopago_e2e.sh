@@ -99,6 +99,7 @@ class H(BaseHTTPRequestHandler):
                 self._json({"message": "sem token"}, 401); return
             dados = json.loads(corpo or b"{}")
             ULTIMO = dados
+            open(EXT_REF + ".bearer", "w").write(self.headers.get("authorization") or "")
             # O backend tem de mandar o preço do banco, nunca o do aparelho.
             open(EXT_REF + ".pagamento", "w").write(json.dumps(dados))
             meio = dados.get("payment_method_id") or ""
@@ -251,21 +252,10 @@ check "saldo inicial zerado (recebido $SALDO)" \
     "$([ "$SALDO" = "0.00" ] && echo true || echo false)"
 
 LINK=$(curl -s -X POST "$BASE/charges/$ID_CH/pagamento" -H "$AUTH")
-check "link responde com preferência do MP (recebido $(get preference_id <<<"$LINK"))" \
-    "$([ "$(get preference_id <<<"$LINK")" = "pref-teste-1" ] && echo true || echo false)"
-check "link devolve init_point do MP" \
-    "$([ "$(get init_point <<<"$LINK")" = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-teste-1" ] && echo true || echo false)"
-BEARER=$(cat "$EXT_REF.bearer" 2>/dev/null)
-check "a preferência sai com o token do VENDEDOR, não da aplicação (recebido $BEARER)" \
-    "$([ "$BEARER" = "Bearer tok-vendedor" ] && echo true || echo false)"
-# A cobrança tem de sair com a comissão: 1% de R$ 50,00 é R$ 0,50.
-FEE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('marketplace_fee'))" "$EXT_REF.preferencia" 2>/dev/null)
-check "a preferência leva a comissão do KaveliPay (recebido $FEE)" \
-    "$([ "$FEE" = "0.5" ] && echo true || echo false)"
-
-PREF_DB=$("${PSQL[@]}" -t -A -d "$DB" -c "SELECT mp_preference_id FROM charges WHERE id='$ID_CH'")
-check "preferência gravada na cobrança ($PREF_DB)" \
-    "$([ "$PREF_DB" = "pref-teste-1" ] && echo true || echo false)"
+check "link aponta para a página pública de pagamento (recebido $(get init_point <<<"$LINK"))" \
+    "$(case "$(get init_point <<<"$LINK")" in *"/cobranca/"*"/pagar") echo true;; *) echo false;; esac)"
+check "link não cria preferência (contrato Brick)" \
+    "$([ -z "$(get preference_id <<<"$LINK")" ] && echo true || echo false)"
 
 echo
 echo "página pública: quem recebe o link paga sem ter o app"
@@ -276,24 +266,32 @@ check "página abre sem login e mostra o valor" \
     "$(grep -q 'R\$ 50,00' <<<"$PAGINA" && echo true || echo false)"
 check "página mostra a descrição" \
     "$(grep -q 'Aluguel do sobrinho' <<<"$PAGINA" && echo true || echo false)"
-check "página tem o botão do Mercado Pago" \
-    "$(grep -q 'Pagar com Mercado Pago' <<<"$PAGINA" && echo true || echo false)"
+check "página tem o Payment Brick do Mercado Pago" \
+    "$(grep -q 'sdk.mercadopago.com' <<<"$PAGINA" && grep -q 'bricks().create' <<<"$PAGINA" && grep -q 'bankTransfer' <<<"$PAGINA" && echo true || echo false)"
 check "token inexistente devolve 404 (recebido $(code "$BASE/cobranca/nao-existe/pagar"))" \
     "$([ "$(code "$BASE/cobranca/nao-existe/pagar")" = "404" ] && echo true || echo false)"
 
-REDIR=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$BASE/cobranca/$TOKEN/pagar")
-# Preferência já existia (criada no teste autenticado): a página remonta a URL
-# de redirect do MP a partir do pref_id em vez de chamar a API de novo.
-check "pagar pela página redireciona pro MP (recebido $REDIR)" \
-    "$([ "$REDIR" = "303 https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-teste-1" ] && echo true || echo false)"
-
-# Cobrança nova, ainda sem preferência: a página cria uma e usa o init_point do MP.
+# Cobrança nova (CH2, p/ não tocar na ID_CH que o webhook liquida abaixo):
+# o POST do Brick cria o pagamento direto na conta do vendedor.
 CH2=$(curl -s -X POST "$BASE/charges" -H "$AUTH" -H 'content-type: application/json' \
     -d '{"description":"Rateio do churrasco","amount":"12.30","debtor_name":"Carla"}')
 TOKEN2=$("${PSQL[@]}" -t -A -d "$DB" -c "SELECT share_token FROM charges WHERE id='$(get id <<<"$CH2")'")
-REDIR=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$BASE/cobranca/$TOKEN2/pagar")
-check "página cria preferência nova quando não existe (recebido $REDIR)" \
-    "$([ "$REDIR" = "303 https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-teste-1" ] && echo true || echo false)"
+PAGO2=$(curl -s -X POST "$BASE/cobranca/$TOKEN2/pagar" -H 'content-type: application/json' \
+    -d '{"payment_method_id":"pix","payer":{"email":"pagador@teste.com"}}')
+check "pagar pela página cria pagamento Pix pendente (recebido $(get status <<<"$PAGO2"))" \
+    "$([ "$(get status <<<"$PAGO2")" = "pending" ] && echo true || echo false)"
+check "resposta do Pix traz o QR" \
+    "$(case "$PAGO2" in *"qr_code"*) echo true;; *) echo false;; esac)"
+BEARER=$(cat "$EXT_REF.bearer" 2>/dev/null)
+check "o pagamento sai com o token do VENDEDOR, não da aplicação (recebido $BEARER)" \
+    "$([ "$BEARER" = "Bearer tok-vendedor" ] && echo true || echo false)"
+# Comissão sobre R$ 12,30: 1% = 0,12 → piso de R$ 0,49.
+FEE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('marketplace_fee'))" "$EXT_REF.pagamento" 2>/dev/null)
+check "o pagamento leva a comissão do KaveliPay (recebido $FEE)" \
+    "$([ "$FEE" = "0.49" ] && echo true || echo false)"
+PAGO_DB=$("${PSQL[@]}" -t -A -d "$DB" -c "SELECT mp_payment_id FROM charges WHERE id='$(get id <<<"$CH2")'")
+check "pagamento gravado na cobrança ($PAGO_DB)" \
+    "$([ "$PAGO_DB" = "brick-pix" ] && echo true || echo false)"
 
 echo
 echo "webhook não confia no corpo: só no status devolvido pela API"
@@ -393,9 +391,10 @@ check "página de cobrança paga avisa que já foi paga" \
     "$(grep -q 'já foi paga' <<<"$PAGINA" && echo true || echo false)"
 check "página de cobrança paga não tem botão de pagar" \
     "$(grep -q 'Pagar com Mercado Pago' <<<"$PAGINA" && echo false || echo true)"
-REDIR=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$BASE/cobranca/$TOKEN/pagar")
-check "POST em cobrança paga volta pra página, não pro MP (recebido $REDIR)" \
-    "$([ "$REDIR" = "303 $BASE/cobranca/$TOKEN/pagar" ] && echo true || echo false)"
+C=$(code -X POST "$BASE/cobranca/$TOKEN/pagar" -H 'content-type: application/json' \
+    -d '{"payment_method_id":"pix","payer":{"email":"pagador@teste.com"}}')
+check "POST em cobrança paga é recusado com 409, não cria pagamento (recebido $C)" \
+    "$([ "$C" = "409" ] && echo true || echo false)"
 
 echo
 echo "parte de divisão paga pelo Mercado Pago (quem confirma é o MP)"
@@ -427,20 +426,22 @@ check "página da parte abre sem login e mostra o valor" \
     "$(grep -q 'R\$ 20,00' <<<"$PAGINA" && echo true || echo false)"
 check "página da parte mostra participante e a despesa" \
     "$(grep -q 'Bruno' <<<"$PAGINA" && grep -q 'Pizza de sexta' <<<"$PAGINA" && echo true || echo false)"
-check "página da parte tem o botão do Mercado Pago" \
-    "$(grep -q 'Pagar com Mercado Pago' <<<"$PAGINA" && echo true || echo false)"
+check "página da parte tem o Payment Brick do Mercado Pago" \
+    "$(grep -q 'sdk.mercadopago.com' <<<"$PAGINA" && grep -q 'bricks().create' <<<"$PAGINA" && grep -q 'bankTransfer' <<<"$PAGINA" && echo true || echo false)"
 check "token malformado de parte devolve 404 (recebido $(code "$BASE/cobranca/parte/xyz/pagar"))" \
     "$([ "$(code "$BASE/cobranca/parte/xyz/pagar")" = "404" ] && echo true || echo false)"
 
-REDIR=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$BASE/cobranca/parte/$TOKEN_PARTE/pagar")
-check "parte sem preferência cria nova e redireciona pro MP (recebido $REDIR)" \
-    "$([ "$REDIR" = "303 https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-teste-1" ] && echo true || echo false)"
-REDIR=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$BASE/cobranca/parte/$TOKEN_PARTE/pagar")
-check "segundo POST reaproveita a preferência (recebido $REDIR)" \
-    "$([ "$REDIR" = "303 https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-teste-1" ] && echo true || echo false)"
+PAGO_PARTE=$(curl -s -X POST "$BASE/cobranca/parte/$TOKEN_PARTE/pagar" -H 'content-type: application/json' \
+    -d '{"payment_method_id":"pix","payer":{"email":"pagador@teste.com"}}')
+check "pagar a parte cria pagamento Pix pendente (recebido $(get status <<<"$PAGO_PARTE"))" \
+    "$([ "$(get status <<<"$PAGO_PARTE")" = "pending" ] && echo true || echo false)"
+PAGO_PARTE2=$(curl -s -X POST "$BASE/cobranca/parte/$TOKEN_PARTE/pagar" -H 'content-type: application/json' \
+    -d '{"payment_method_id":"pix","payer":{"email":"pagador@teste.com"}}')
+check "segundo POST reaproveita o mesmo pagamento (recebido $(get status <<<"$PAGO_PARTE2"))" \
+    "$([ "$(get status <<<"$PAGO_PARTE2")" = "approved" ] && echo true || echo false)"
 
 # Parte de R$ 20,00: 1% seria R$ 0,20, então vale o piso de R$ 0,49.
-FEE_PARTE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('marketplace_fee'))" "$EXT_REF.preferencia" 2>/dev/null)
+FEE_PARTE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('marketplace_fee'))" "$EXT_REF.pagamento" 2>/dev/null)
 check "a parte também leva comissão, no piso de R$ 0,49 (recebido $FEE_PARTE)" \
     "$([ "$FEE_PARTE" = "0.49" ] && echo true || echo false)"
 
@@ -455,18 +456,18 @@ check "webhook pendente não quita a parte (settled=$QUITADA)" \
 printf 'parte:%s' "$ID_PARTE" > "$EXT_REF"
 printf '20.00' > "$EXT_REF.valor"
 C=$(code -X POST "$BASE/webhooks/mercadopago" -H 'content-type: application/json' \
-    -d '{"type":"payment","data":{"id":"777"}}')
+    -d '{"type":"payment","data":{"id":"brick-pix"}}')
 QUITADA=$("${PSQL[@]}" -t -A -d "$DB" \
     -c "SELECT mp_payment_id FROM expense_split_parts WHERE id='$ID_PARTE'")
 SALDO=$(curl -s "$BASE/wallet" -H "$AUTH" | get balance)
 check "webhook aprovado quita a parte e grava o pagamento ($QUITADA)" \
-    "$([ "$C" = "200" ] && [ "$QUITADA" = "777" ] && echo true || echo false)"
+    "$([ "$C" = "200" ] && [ "$QUITADA" = "brick-pix" ] && echo true || echo false)"
 check "quitação credita o valor da parte no dono (saldo 30.00, recebido $SALDO)" \
     "$([ "$SALDO" = "30.00" ] && echo true || echo false)"
 
 TXNS=$("${PSQL[@]}" -t -A -d "$DB" -c "SELECT COUNT(*) FROM ledger_transactions")
 C=$(code -X POST "$BASE/webhooks/mercadopago" -H 'content-type: application/json' \
-    -d '{"type":"payment","data":{"id":"777"}}')
+    -d '{"type":"payment","data":{"id":"brick-pix"}}')
 SALDO=$(curl -s "$BASE/wallet" -H "$AUTH" | get balance)
 TXNS2=$("${PSQL[@]}" -t -A -d "$DB" -c "SELECT COUNT(*) FROM ledger_transactions")
 check "reenvio do webhook da parte não credita de novo (saldo $SALDO)" \
@@ -479,9 +480,10 @@ check "página da parte paga avisa que o pagamento foi confirmado" \
     "$(grep -q 'Pagamento confirmado.' <<<"$PAGINA" && echo true || echo false)"
 check "página da parte paga não tem botão de pagar" \
     "$(grep -q 'Pagar com Mercado Pago' <<<"$PAGINA" && echo false || echo true)"
-REDIR=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$BASE/cobranca/parte/$TOKEN_PARTE/pagar")
-check "POST em parte paga volta pra página, não pro MP (recebido $REDIR)" \
-    "$([ "$REDIR" = "303 $BASE/cobranca/parte/$TOKEN_PARTE/pagar" ] && echo true || echo false)"
+C=$(code -X POST "$BASE/cobranca/parte/$TOKEN_PARTE/pagar" -H 'content-type: application/json' \
+    -d '{"payment_method_id":"pix","payer":{"email":"pagador@teste.com"}}')
+check "POST em parte paga é recusado com 409, não cria pagamento (recebido $C)" \
+    "$([ "$C" = "409" ] && echo true || echo false)"
 
 LINKS=$(curl -s "$BASE/splits" -H "$AUTH" | python3 -c '
 import json,sys
