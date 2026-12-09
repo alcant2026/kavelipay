@@ -35,3 +35,6 @@ opencode.json
 skills-lock.json
 *.jks.*
 keystore.properties.*
+
+# F-Droid: chave/cfg locais - nunca commitar (ver docs/fdroid.md)
+android/fdroid-repo/
