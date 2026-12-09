@@ -1,6 +1,6 @@
 # Repositório F-Droid próprio (KaveliPay)
 
-URL pública (pra adicionar no app F-Droid): **https://alcant2026.github.io/kavelipay/repo**
+URL pública (pra adicionar no app F-Droid): **https://alcant2026.github.io/js-store/repo**
 
 > O GitHub Pages precisa estar ligado uma vez no painel: repo → **Settings → Pages →
 > Build and deployment → Deploy from a branch → `gh-pages` / `(root)` → Save**.
