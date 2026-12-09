@@ -230,6 +230,26 @@ SCORE_ATRASO=$(curl -s "$BASE/wallet/resumo" -H "$AUTH_B" | get responsavel_scor
 check "parte aberta vencida há 2 meses derruba o score (esperado 505, recebido $SCORE_ATRASO)" \
     "$([ "$SCORE_ATRASO" = "505" ] && echo true || echo false)"
 
+# "Você deve": parte aberta do Bob aparece na lista dele (e no aviso de
+# vencimento do resumo) — e não aparece na lista de quem dividiu.
+SPLIT_LEMBRETE=$(curl -s -X POST "$BASE/splits" -H "$AUTH" -H 'content-type: application/json' \
+    -d '{"description":"Almoço lembrete","total_amount":"10.00","due_in_days":2,"parts":[
+          {"name":"Bob","amount":"10.00","email":"bob@teste.com"}]}')
+MINHAS_BOB=$(curl -s "$BASE/splits/minhas-partes" -H "$AUTH_B" | python3 -c \
+    'import sys,json; print(sum(1 for p in json.load(sys.stdin) if p["description"] == "Almoço lembrete"))')
+check "Bob lista a parte aberta dele em /splits/minhas-partes (recebido $MINHAS_BOB)" \
+    "$([ "$MINHAS_BOB" = "1" ] && echo true || echo false)"
+
+MINHAS_ALICE=$(curl -s "$BASE/splits/minhas-partes" -H "$AUTH" | python3 -c \
+    'import sys,json; print(sum(1 for p in json.load(sys.stdin) if p["description"] == "Almoço lembrete"))')
+check "Alice (dona) não lista a parte como dívida dela (recebido $MINHAS_ALICE)" \
+    "$([ "$MINHAS_ALICE" = "0" ] && echo true || echo false)"
+
+AVISO_BOB=$(curl -s "$BASE/wallet/resumo" -H "$AUTH_B" | python3 -c \
+    'import sys,json; print(sum(1 for d in json.load(sys.stdin).get("divida_vencendo", []) if d["description"] == "Almoço lembrete"))')
+check "resumo do Bob traz a divisão vencendo em 2 dias (recebido $AVISO_BOB)" \
+    "$([ "$AVISO_BOB" = "1" ] && echo true || echo false)"
+
 echo
 echo "nada de transação desequilibrada"
 

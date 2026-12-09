@@ -10,7 +10,8 @@
 
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
@@ -29,8 +30,9 @@ pub struct MercadoPago {
     /// identifica a conta para o SDK no navegador; quem cobra é o token.
     public_key: Option<String>,
     /// Modo de teste: o link de pagamento aponta para o sandbox, único lugar
-    /// onde cartão de teste é aceito. Derivado do token (`TEST-`) em
-    /// [crate::config::Config]: sandbox e produção nunca divergem.
+    /// onde cartão de teste é aceito. Detectado no boot por
+    /// [MercadoPago::detectar_sandbox] — o prefixo `TEST-` não basta, porque
+    /// app Checkout Pro emite credencial de teste também como `APP_USR-`.
     sandbox: bool,
 }
 
@@ -46,6 +48,55 @@ pub fn taxa_da_transacao(valor: Decimal) -> Decimal {
     } else {
         taxa
     }
+}
+
+/// O `/users/me` do MP marca usuário de teste na tag `test_user`.
+fn tags_tem_test_user(me: &Value) -> bool {
+    me.get("tags")
+        .and_then(Value::as_array)
+        .is_some_and(|tags| tags.iter().any(|t| t.as_str() == Some("test_user")))
+}
+
+/// HMAC-SHA256 em hex, à mão sobre o `sha2` já presente (sem crate `hmac`).
+/// Usado só para conferir a assinatura `x-signature` das notificações do MP.
+pub fn hmac_sha256_hex(chave: &[u8], mensagem: &[u8]) -> String {
+    const BLOCO: usize = 64;
+    let mut bloco = [0u8; BLOCO];
+    if chave.len() > BLOCO {
+        bloco[..32].copy_from_slice(&Sha256::digest(chave));
+    } else {
+        bloco[..chave.len()].copy_from_slice(chave);
+    }
+    let ipad: Vec<u8> = bloco.iter().map(|b| b ^ 0x36).collect();
+    let opad: Vec<u8> = bloco.iter().map(|b| b ^ 0x5c).collect();
+    let mut inner = Sha256::new();
+    inner.update(&ipad);
+    inner.update(mensagem);
+    let mut outer = Sha256::new();
+    outer.update(&opad);
+    outer.update(inner.finalize());
+    outer.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Confere o `x-signature` (`ts=…,v1=…`) do webhook do MP. O manifesto que o
+/// MP assina é `id:{data.id};request-id:{x-request-id};ts:{ts};`. Comparação
+/// em tempo constante para não vazar o hash esperado por timing.
+pub fn validar_assinatura(segredo: &str, data_id: &str, request_id: &str, cabecalho: &str) -> bool {
+    let mut ts = None;
+    let mut v1 = None;
+    for parte in cabecalho.split(',') {
+        let Some((k, v)) = parte.split_once('=') else { continue };
+        match k.trim() {
+            "ts" => ts = Some(v.trim()),
+            "v1" => v1 = Some(v.trim()),
+            _ => {}
+        }
+    }
+    let (Some(ts), Some(v1)) = (ts, v1) else { return false };
+    let manifesto = format!("id:{data_id};request-id:{request_id};ts:{ts};");
+    let esperado = hmac_sha256_hex(segredo.as_bytes(), manifesto.as_bytes());
+    esperado.len() == v1.len()
+        && esperado.bytes().zip(v1.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
 }
 
 /// Única conversão para f64 do caminho de dinheiro: a API do Mercado Pago só
@@ -116,8 +167,40 @@ impl MercadoPago {
         }
     }
 
-    /// Modo de teste ligado pelo token `TEST-`: o Checkout Pro aponta para o
-    /// host de sandbox e o premium vai por ele em vez do Payment Brick.
+    /// O token é de usuário de teste? `TEST-` resolve na hora; senão pergunta
+    /// ao MP (`GET /users/me`): credencial de teste de app Checkout Pro também
+    /// começa com `APP_USR-` e só a tag `test_user` distingue. Sem UA o MP
+    /// responde 403 (anti-bot) — por isso o header abaixo. Qualquer erro →
+    /// produção (`false`): na dúvida, não bloqueia a venda real.
+    pub async fn detectar_sandbox(token: Option<&str>, base_url: &str) -> bool {
+        let Some(token) = token.filter(|t| !t.trim().is_empty()) else {
+            return false;
+        };
+        if token.starts_with("TEST-") {
+            return true;
+        }
+        let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build() {
+            Ok(c) => c,
+            Err(_) => return false,
+        };
+        let resp = client
+            .get(format!("{base_url}/users/me"))
+            .bearer_auth(token)
+            .header("User-Agent", "KaveliPay-Backend/0.1")
+            .header("Accept", "application/json")
+            .send()
+            .await;
+        match resp {
+            Ok(r) if r.status().is_success() => match r.json::<Value>().await {
+                Ok(v) => tags_tem_test_user(&v),
+                Err(_) => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// O Checkout Pro aponta para o host de sandbox e o premium vai por ele
+    /// em vez do Payment Brick quando a credencial é de teste.
     pub fn sandbox(&self) -> bool {
         self.sandbox
     }
@@ -362,5 +445,33 @@ mod testes {
         assert!(cliente(true)
             .checkout_url("p1", false)
             .starts_with("https://www.mercadopago.com.br/checkout"));
+    }
+
+    #[test]
+    fn hmac_bate_com_rfc4231() {
+        // Caso 2 do RFC 4231: chave "Jefe", dados conhecidos.
+        assert_eq!(
+            hmac_sha256_hex(b"Jefe", b"what do ya want for nothing?"),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+    }
+
+    #[test]
+    fn assinatura_do_webhook_confere_e_rejeita() {
+        let segredo = "segredo-teste";
+        let manifesto = "id:123;request-id:req-9;ts:1700000000;";
+        let v1 = hmac_sha256_hex(segredo.as_bytes(), manifesto.as_bytes());
+        let cabecalho = format!("ts=1700000000,v1={v1}");
+        assert!(validar_assinatura(segredo, "123", "req-9", &cabecalho));
+        assert!(!validar_assinatura("outro-segredo", "123", "req-9", &cabecalho));
+        assert!(!validar_assinatura(segredo, "124", "req-9", &cabecalho));
+        assert!(!validar_assinatura(segredo, "123", "req-9", "v1=abc"));
+    }
+
+    #[test]
+    fn tag_test_user_decide_o_sandbox() {
+        assert!(tags_tem_test_user(&json!({"tags": ["normal", "test_user"]})));
+        assert!(!tags_tem_test_user(&json!({"tags": ["normal"]})));
+        assert!(!tags_tem_test_user(&json!({})));
     }
 }

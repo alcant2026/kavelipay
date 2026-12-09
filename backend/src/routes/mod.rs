@@ -185,6 +185,7 @@ pub fn router(state: AppState) -> Router {
         .route("/wallet/resumo", get(planejamento::resumo_carteira))
         // quem me deve, agregado por participante
         .route("/splits/pendentes", get(planejamento::splits_pendentes))
+        .route("/splits/minhas-partes", get(splits::minhas_partes))
         // compra parcelada vira N boletos
         .route("/bills/parcelar", post(planejamento::parcelar_bill))
         // assinatura premium: o app paga as próprias contas sem virar banco.

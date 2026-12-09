@@ -260,6 +260,10 @@ class KaveliPayApi(private val sessao: SessionStore) {
     suspend fun splits(): ListaSplits =
         ApiClient.getItens("/splits", token).paraListaSplits()
 
+    /** Partes em aberto do usuário (a seção "você deve"). */
+    suspend fun minhasPartes(): List<MinhaParte> =
+        ApiClient.getArray("/splits/minhas-partes", token).paraObjetos { it.paraMinhaParte() }
+
     suspend fun novaSplit(
         description: String,
         totalAmount: String,

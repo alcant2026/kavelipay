@@ -4,7 +4,7 @@ App Android de organização financeira e pagamentos para **pessoa física**, co
 
 ## Estado atual
 
-Backend Rust (`backend/`) completo: **110 testes Rust** + 13 scripts e2e (`tests/*_e2e.sh`) + 63 JUnit do app. App Kotlin + Jetpack Compose (`android/`): APK release assinado e instalável no Waydroid (não emulador). Repo versionado em git.
+Backend Rust (`backend/`) completo: testes Rust (`cargo test`) + scripts e2e (`tests/*_e2e.sh`) + JUnit do app. App Kotlin + Jetpack Compose (`android/`): APK release assinado e instalável no Waydroid (não emulador). Repo versionado em git.
 
 ## Comandos essenciais
 
@@ -20,7 +20,7 @@ nohup ./target/debug/kavelipay-backend > /tmp/kavelipay-backend.log 2>&1 &
 
 cd android
 ./gradlew :app:assembleRelease                  # APK assinado em app/build/outputs/apk/release/
-./gradlew :app:testDebugUnitTest                # 63 JUnit, sem emulador
+./gradlew :app:testDebugUnitTest                # JUnit, sem emulador
 ```
 
 - **Depois de editar qualquer `.sql`, `cargo build` é obrigatório** — `sqlx::migrate!` embute as migrations no binário; sem rebuild o servidor sobe com a versão antiga e o teste falha parecendo bug de lógica.

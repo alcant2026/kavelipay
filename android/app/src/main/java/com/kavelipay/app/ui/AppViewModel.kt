@@ -16,6 +16,7 @@ import com.kavelipay.app.data.ItemSplit
 import com.kavelipay.app.data.Meta
 import com.kavelipay.app.data.Orcamento
 import com.kavelipay.app.data.Parcelamento
+import com.kavelipay.app.data.MinhaParte
 import com.kavelipay.app.data.ResumoCarteira
 import com.kavelipay.app.data.Exportador
 import com.kavelipay.app.data.KaveliPayApi
@@ -71,6 +72,8 @@ data class EstadoApp(
 
     // Novas features
     val splits: ListaSplits? = null,
+    // Partes em aberto do usuário como participante (seção "você deve").
+    val minhasPartes: List<MinhaParte>? = null,
     val splitDetalhe: ItemSplit? = null,
     val charges: ListaCharges? = null,
     val chargeQr: ItemCharge? = null,
@@ -503,6 +506,9 @@ class AppViewModel(
             runCatching { api.splits() }
                 .onSuccess { lista -> _estado.update { it.copy(splits = lista) } }
                 .onFailure { e -> _estado.update { it.copy(erro = mensagemDe(e)) } }
+            // "Você deve" é secundário: falha não derruba a lista de divisões.
+            runCatching { api.minhasPartes() }
+                .onSuccess { partes -> _estado.update { it.copy(minhasPartes = partes) } }
         }
     }
 

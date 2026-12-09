@@ -633,6 +633,38 @@ fun JSONObject.paraDetalheCaixinha() = DetalheCaixinha(
 
 // ── Planejamento (orçamento, metas, resumo) ──────────────────────────────────
 
+/** Parte de divisão do usuário vencendo em até 3 dias (aviso prévio). */
+data class DividaVencendo(
+    val description: String,
+    val valor: String,
+    val venceEm: String,
+    val dono: String,
+)
+
+fun JSONObject.paraDividaVencendo() = DividaVencendo(
+    description = optString("description"),
+    valor = optString("valor", "0.00"),
+    venceEm = optString("vence_em"),
+    dono = optString("dono"),
+)
+
+/** Parte em aberto do usuário: `GET /splits/minhas-partes` ("você deve"). */
+data class MinhaParte(
+    val splitId: String,
+    val description: String,
+    val valor: String,
+    val venceEm: String,
+    val dono: String,
+)
+
+fun JSONObject.paraMinhaParte() = MinhaParte(
+    splitId = optString("split_id"),
+    description = optString("description"),
+    valor = optString("valor", "0.00"),
+    venceEm = optString("vence_em"),
+    dono = optString("dono"),
+)
+
 /** `GET /wallet/resumo`. */
 data class ResumoCarteira(
     val saldo: String,
@@ -642,6 +674,7 @@ data class ResumoCarteira(
     val contasPendentes: Int,
     val responsavelScore: Int,
     val responsavelEvidencias: Int,
+    val dividaVencendo: List<DividaVencendo> = emptyList(),
 )
 
 fun JSONObject.paraResumo() = ResumoCarteira(
@@ -652,6 +685,7 @@ fun JSONObject.paraResumo() = ResumoCarteira(
     contasPendentes = optInt("contas_pendentes"),
     responsavelScore = optInt("responsavel_score", 500),
     responsavelEvidencias = optInt("responsavel_evidencias", 0),
+    dividaVencendo = optJSONArray("divida_vencendo").paraObjetos { it.paraDividaVencendo() },
 )
 
 /** `GET /orcamentos`. `mes == null` = teto permanente. */

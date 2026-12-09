@@ -368,6 +368,52 @@ pub async fn list_splits(
     Ok(Json(out))
 }
 
+/// Uma parte em aberto do usuário logado (ele foi ligado pelo e-mail ao
+/// dividir). É a lista "você deve": sem ela, quem só recebe o link não vê
+/// no app o que deve nem quando vence.
+#[derive(Serialize)]
+pub struct MinhaParte {
+    pub split_id: Uuid,
+    pub description: String,
+    pub valor: Money,
+    pub vence_em: chrono::DateTime<chrono::Utc>,
+    /// Quem dividiu.
+    pub dono: String,
+}
+
+/// GET /splits/minhas-partes
+pub async fn minhas_partes(
+    State(state): State<AppState>,
+    auth: crate::auth::AuthUser,
+) -> AppResult<Json<Vec<MinhaParte>>> {
+    let linhas = sqlx::query_as::<_, (Uuid, String, Decimal, chrono::DateTime<chrono::Utc>, String)>(
+        "SELECT s.id, s.description, p.owed_amount, s.vence_em,
+                COALESCE(u.display_name, u.email)
+           FROM expense_split_parts p
+           JOIN expense_splits s ON s.id = p.split_id
+           JOIN wallets w ON w.id = s.wallet_id
+           JOIN users u ON u.id = w.user_id
+          WHERE p.participant_user_id = $1 AND p.settled_at IS NULL
+          ORDER BY s.vence_em",
+    )
+    .bind(auth.user_id())
+    .fetch_all(&state.db)
+    .await?;
+
+    Ok(Json(
+        linhas
+            .into_iter()
+            .map(|(split_id, description, valor, vence_em, dono)| MinhaParte {
+                split_id,
+                description,
+                valor: Money::new(valor),
+                vence_em,
+                dono,
+            })
+            .collect(),
+    ))
+}
+
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 async fn buscar(state: &AppState, id: Uuid, wallet: Uuid) -> AppResult<SplitResponse> {

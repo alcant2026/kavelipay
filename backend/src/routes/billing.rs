@@ -549,6 +549,7 @@ async fn checkout_por_token(state: &AppState, token: &str) -> AppResult<Checkout
 
 const PAGINA_ASSINATURA: &str = r#"<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>KaveliPay Premium</title>
 <script src="https://sdk.mercadopago.com/js/v2"></script>
@@ -816,6 +817,7 @@ pub async fn raiz() -> Html<String> {
     Html(format!(
         r#"<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KaveliPay · seu dinheiro do mês, sem planilha</title>
 <meta name="description" content="Organize saldo, contas a pagar, cobranças e divisões de conta num app Android só para pessoa física. Não é banco, não guarda dinheiro.">

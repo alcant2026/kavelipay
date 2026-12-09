@@ -12,7 +12,7 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, Redirect};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -829,8 +829,21 @@ pub async fn link_pagamento(
 /// reenviar a mesma notificação por horas.
 pub async fn webhook(
     State(state): State<AppState>,
+    cabecalhos: HeaderMap,
     Json(corpo): Json<serde_json::Value>,
 ) -> AppResult<StatusCode> {
+    // Defesa extra contra abuso: se o segredo estiver configurado, a
+    // notificação precisa vir assinada (`x-signature` HMAC do MP). Sem
+    // segredo, o comportamento é o de sempre — a trava real continua sendo
+    // rebuscar o pagamento na API do MP logo abaixo.
+    if let Some(segredo) = state.mp_webhook_secret.as_deref() {
+        let data_id = corpo.pointer("/data/id").and_then(|v| v.as_str()).unwrap_or_default();
+        let request_id = cabecalhos.get("x-request-id").and_then(|v| v.to_str().ok()).unwrap_or_default();
+        let assinatura = cabecalhos.get("x-signature").and_then(|v| v.to_str().ok()).unwrap_or_default();
+        if !crate::mercadopago::validar_assinatura(segredo, data_id, request_id, assinatura) {
+            return Err(AppError::Unauthorized);
+        }
+    }
     if corpo.get("type").and_then(|v| v.as_str()) != Some("payment") {
         return Ok(StatusCode::OK);
     }

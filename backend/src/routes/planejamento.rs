@@ -668,6 +668,20 @@ pub struct ResumoCarteira {
     pub responsavel_score: i32,
     /// Membros distintos com aporte confirmado nas caixinhas do usuário.
     pub responsavel_evidencias: i32,
+    /// Partes de divisões (do usuário como participante ligado por e-mail)
+    /// que vencem em até 3 dias e ainda não foram quitadas. Aviso prévio:
+    /// a penalidade de score só aparece depois do vencimento, então a home
+    /// mostra antes. No máximo 5, das que vencem primeiro.
+    pub divida_vencendo: Vec<DividaVencendo>,
+}
+
+#[derive(Serialize)]
+pub struct DividaVencendo {
+    pub description: String,
+    pub valor: Money,
+    pub vence_em: chrono::DateTime<chrono::Utc>,
+    /// Quem dividiu (dono da carteira da divisão).
+    pub dono: String,
 }
 
 /// GET /wallet/resumo
@@ -701,6 +715,32 @@ pub async fn resumo_carteira(
     // Score do usuário como responsável (dono de caixinhas).
     let (responsavel_score, responsavel_evidencias) = score_do_dono(&state.db, auth.user_id()).await?;
 
+    // Partes do usuário (ligado por e-mail) vencendo em até 3 dias.
+    let linhas = sqlx::query_as::<_, (String, Decimal, chrono::DateTime<chrono::Utc>, String)>(
+        "SELECT s.description, p.owed_amount, s.vence_em,
+                COALESCE(u.display_name, u.email)
+           FROM expense_split_parts p
+           JOIN expense_splits s ON s.id = p.split_id
+           JOIN wallets w ON w.id = s.wallet_id
+           JOIN users u ON u.id = w.user_id
+          WHERE p.participant_user_id = $1 AND p.settled_at IS NULL
+            AND s.vence_em <= now() + interval '3 days'
+          ORDER BY s.vence_em
+          LIMIT 5",
+    )
+    .bind(auth.user_id())
+    .fetch_all(&state.db)
+    .await?;
+    let divida_vencendo = linhas
+        .into_iter()
+        .map(|(description, valor, vence_em, dono)| DividaVencendo {
+            description,
+            valor: Money::new(valor),
+            vence_em,
+            dono,
+        })
+        .collect();
+
     Ok(Json(ResumoCarteira {
         saldo: Money::new(saldo),
         comprometido: Money::new(comprometido),
@@ -709,6 +749,7 @@ pub async fn resumo_carteira(
         contas_pendentes: qtd,
         responsavel_score,
         responsavel_evidencias,
+        divida_vencendo,
     }))
 }
 

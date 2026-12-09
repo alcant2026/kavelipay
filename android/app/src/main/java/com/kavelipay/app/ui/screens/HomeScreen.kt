@@ -254,6 +254,25 @@ fun KpHomeScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            // Aviso pré-vencimento: a penalidade de score só
+                            // aparece depois de vencer; mostrar antes dá tempo
+                            // de quitar a parte da divisão.
+                            if (resumo.dividaVencendo.isNotEmpty()) {
+                                Spacer(Modifier.height(Spacing.xs))
+                                Text(
+                                    "Dívida vencendo em até 3 dias",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                resumo.dividaVencendo.forEach { d ->
+                                    Text(
+                                        "${d.description} — R$ ${Money.brl(d.valor)} · vence ${com.kavelipay.app.ui.components.formatarData(d.venceEm)} (${d.dono})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

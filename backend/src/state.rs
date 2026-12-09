@@ -14,6 +14,9 @@ pub struct AppState {
     /// Cliente do Mercado Pago (Checkout Pro). Um pool TLS só, não um por
     /// cobrança.
     pub mp: crate::mercadopago::MercadoPago,
+    /// Segredo do `x-signature` do webhook do MP. `None` = não confere a
+    /// assinatura (o webhook ainda rebusca o pagamento na API do MP).
+    pub mp_webhook_secret: Option<String>,
     /// OAuth do Mercado Pago: id/segredo da aplicação e a chave que cifra os
     /// tokens dos usuários. `None` = ninguém pode conectar a conta.
     pub mp_oauth: Option<crate::routes::mp_conta::OAuth>,

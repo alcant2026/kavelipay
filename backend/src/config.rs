@@ -54,10 +54,11 @@ pub struct Config {
     /// Chave simétrica dos tokens do Mercado Pago guardados no banco. Sem ela
     /// a conexão falha em vez de gravar segredo de terceiro em claro.
     pub mp_token_key: Option<String>,
-    /// Modo de teste do Mercado Pago: em vez do checkout de produção, o link
-    /// de pagamento aponta para o sandbox, onde cartão de teste é aceito.
-    /// **Derivado** do prefixo do token (`TEST-`), nunca de variável própria.
-    pub mp_sandbox: bool,
+    /// Segredo de assinatura do webhook do Mercado Pago (`MP_WEBHOOK_SECRET`).
+    /// `None` desliga a conferência do `x-signature` — o webhook continua
+    /// rebuscando o pagamento na API antes de agir, então é defesa extra
+    /// contra abuso, não a única trava.
+    pub mp_webhook_secret: Option<String>,
     /// Base pública do backend, sem barra no fim. É o que vira link de
     /// pagamento para quem não tem o app (`{base}/cobranca/{token}/pagar`).
     pub public_base_url: String,
@@ -159,11 +160,9 @@ impl Config {
             .filter(|n| *n <= 10_000)
             .unwrap_or(300);
 
-        // Modo de teste do Mercado Pago é DERIVADO da credencial, não de uma
-        // flag: token `TEST-` só existe em sandbox, `APP_USR-` só em produção.
-        // Uma variável a mais aqui é uma chance a mais de produção cobrar de
-        // mentira (cartão de teste liberando Premium) ou de o sandbox recusar
-        // com 401 "Unauthorized use of live credentials".
+        // Modo de teste NÃO vem daqui: o prefixo `TEST-` não distingue
+        // credencial de teste de app Checkout Pro (também `APP_USR-`). Quem
+        // decide é `MercadoPago::detectar_sandbox` no boot, via `/users/me`.
         let mp_access_token = env::var("MP_ACCESS_TOKEN")
             .ok()
             .map(|k| k.trim().to_string())
@@ -176,7 +175,10 @@ impl Config {
             jwt_secret,
             access_token_ttl_minutes: ACCESS_TOKEN_TTL_MINUTES,
             refresh_token_ttl_days: REFRESH_TOKEN_TTL_DAYS,
-            mp_sandbox: modo_teste(mp_access_token.as_deref()),
+            mp_webhook_secret: env::var("MP_WEBHOOK_SECRET")
+                .ok()
+                .map(|k| k.trim().to_string())
+                .filter(|k| !k.is_empty()),
             mp_access_token,
             mp_base_url: env::var("MP_BASE_URL")
                 .unwrap_or_else(|_| crate::mercadopago::BASE_URL_PADRAO.to_string()),
@@ -239,25 +241,5 @@ fn decimal_env(key: &str, padrao: &str) -> AppResult<rust_decimal::Decimal> {
         Ok(valor) if !valor.trim().is_empty() => rust_decimal::Decimal::from_str(valor.trim())
             .map_err(|_| AppError::Config(format!("{key} não é um valor monetário: {valor}"))),
         _ => Ok(rust_decimal::Decimal::from_str(padrao).expect("padrão literal")),
-    }
-}
-
-/// Credencial de teste do Mercado Pago = sandbox. `APP_USR-` é produção.
-fn modo_teste(token: Option<&str>) -> bool {
-    token.is_some_and(|t| t.starts_with("TEST-"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::modo_teste;
-
-    #[test]
-    fn sandbox_vem_do_prefixo_do_token() {
-        assert!(modo_teste(Some("TEST-1234-abc")));
-        assert!(!modo_teste(Some("APP_USR-1234-abc")));
-        // Sem credencial não há cobrança nenhuma: produção é o default.
-        assert!(!modo_teste(None));
-        // Prefixo parecido não pode virar sandbox por acidente.
-        assert!(!modo_teste(Some("APP_USR-TEST-1")));
     }
 }

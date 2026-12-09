@@ -59,17 +59,23 @@ async fn main() -> Result<(), AppError> {
         );
     }
 
+    let mp_teste = kavelipay_backend::mercadopago::MercadoPago::detectar_sandbox(
+        config.mp_access_token.as_deref(),
+        &config.mp_base_url,
+    )
+    .await;
     let mp = kavelipay_backend::mercadopago::MercadoPago::new(
         config.mp_access_token.clone(),
         config.mp_base_url.clone(),
         config.mp_notification_url.clone(),
         config.mp_public_key.clone(),
-        config.mp_sandbox,
+        mp_teste,
     )?;
-    if config.mp_sandbox {
+    if mp_teste {
         tracing::warn!(
-            "Mercado Pago com credencial de TESTE: o checkout aceita cartão de teste e \
-             não entra dinheiro. Para vender de verdade use MP_ACCESS_TOKEN=APP_USR-…"
+            "Mercado Pago com credencial de TESTE (usuário de teste detectado via /users/me): \
+             o checkout aceita cartão de teste e não entra dinheiro. \
+             Para vender de verdade use a credencial de produção do painel do MP"
         );
     }
     if config.mp_access_token.is_some() && config.mp_notification_url.is_none() {
@@ -87,6 +93,7 @@ async fn main() -> Result<(), AppError> {
             config.refresh_token_ttl_days,
         ),
         mp,
+        mp_webhook_secret: config.mp_webhook_secret.clone(),
         mp_oauth: match (
             config.mp_client_id.clone(),
             config.mp_client_secret.clone(),

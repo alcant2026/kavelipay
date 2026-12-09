@@ -83,7 +83,10 @@ handler.
   preferência é criada com o OAuth dele; sem conta conectada é 422). Só a
   comissão de 1% (piso R$ 0,49, teto R$ 4,90, calculado do banco) sai do
   vendedor via `marketplace_fee` e é depositada na conta do KaveliPay
-- `POST /webhooks/mercadopago` — público. O corpo **não é fonte de verdade**:
+- `POST /webhooks/mercadopago` — público. Se `MP_WEBHOOK_SECRET` estiver
+  configurado, a assinatura `x-signature` (HMAC-SHA256) é validada e evento
+  inválido leva 401; sem o segredo, aceita e reconfere na API como antes. O
+  corpo **não é fonte de verdade**:
   o status vem da consulta autenticada a `/v1/payments/{id}` e o valor vem do
   banco. O `transaction_amount` devolvido pelo MP tem que bater com o valor da
   cobrança/cota — diferente, não credita (senão um Pix de R$ 0,01 quitaria uma
@@ -187,8 +190,7 @@ conectada a página pública avisa e não oferece pagar.
   (`/assinar/<token>`) que o app abre. O preço **não** vem do app —
   a URL guarda o valor lido de `preco_mensal`/`preco_anual` no banco. `503`
   quando o Mercado Pago não está configurado (`MP_PUBLIC_KEY` ausente).
-  Com token `TEST-` em `MP_ACCESS_TOKEN` (sandbox, derivado do prefixo — não
-  há flag) a resposta é o link do **Checkout Pro** no sandbox, não a página do
+  Com credencial de **teste** em `MP_ACCESS_TOKEN` a resposta é o link do **Checkout Pro** no sandbox, não a página do
   Brick: a API de pagamentos recusa credencial de teste
   (`401 Unauthorized use of live credentials`), mas o Checkout Pro aceita
   cartão de teste — e o app manda esse link para o **navegador** (página do

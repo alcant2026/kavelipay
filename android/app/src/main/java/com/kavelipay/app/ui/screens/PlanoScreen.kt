@@ -351,11 +351,26 @@ fun KpPlanoScreen(vm: AppViewModel, aoVoltar: () -> Unit) {
                                 view: WebView,
                                 request: WebResourceRequest,
                             ): Boolean {
-                                if (request.url.scheme == "kavelipay") {
-                                    vm.fecharCheckout()
-                                    return true
+                                // Classifica pelo NavegacaoWeb (mesma regra
+                                // testada do resto do app): esquema proibido
+                                // nem carrega; `kavelipay://` fecha o diálogo;
+                                // outro destino externo sai para o navegador.
+                                return when (classificarDestinoWeb(request.url.toString())) {
+                                    DestinoWeb.BLOQUEADO -> true
+                                    DestinoWeb.FORA -> {
+                                        if (request.url.scheme == "kavelipay") {
+                                            vm.fecharCheckout()
+                                        } else {
+                                            runCatching {
+                                                ctx.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, request.url)
+                                                )
+                                            }
+                                        }
+                                        true
+                                    }
+                                    DestinoWeb.DENTRO -> false
                                 }
-                                return false
                             }
                         }
                         loadUrl(checkout)

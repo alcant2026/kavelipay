@@ -86,31 +86,33 @@ Tabela pública do MP para Brasil (checkout online). **Confirme no painel antes 
 | Meio de pagamento | Taxa MP | Prazo |
 |---|---:|---|
 | Pix | **0,99%** | na hora |
-| Cartão de crédito à vista (recebimento imediato) | **~4,98% + R$ 0,39** | na hora |
-| Cartão de crédito à vista (30 dias) | **~3,03% + R$ 0,39** | 30 dias |
+| Cartão de crédito à vista (recebimento imediato) | **~4,98%** | na hora |
+| Cartão de crédito à vista (30 dias) | **~3,98%** | 30 dias |
 | Cartão parcelado (12x) | **~19,31% + R$ 0,39** | conforme parcelas |
 | Boleto | **R$ 3,49** por boleto pago | 1–3 dias úteis |
 
 ### Impacto no preço do premium
 
-Premissas: Simples Nacional no piso (6%) e taxa do cartão à vista imediato.
+Premissas: Simples Nacional no piso (6%) e taxa do cartão D30 medida no
+pagamento real de 08/12/2026 (R$ 0,39 sobre R$ 9,90 = 3,98%, **sem taxa fixa** —
+a tabela antiga em 3,03% + R$ 0,39 não bateu com a cobrança real).
 
 | Plano | Meio | Preço | Taxa MP | Simples 6% | **Líquido** |
 |---|---|---:|---:|---:|---:|
 | Mensal | Pix | R$ 9,90 | R$ 0,10 | R$ 0,59 | **R$ 9,21** |
-| Mensal | Cartão à vista | R$ 9,90 | R$ 0,88 | R$ 0,59 | **R$ 8,43** |
+| Mensal | Cartão à vista | R$ 9,90 | R$ 0,39 | R$ 0,59 | **R$ 8,92** |
 | Mensal | Cartão 12x | R$ 9,90 | R$ 2,30 | R$ 0,59 | **R$ 7,01** |
 | Mensal | Boleto | R$ 9,90 | R$ 3,49 | R$ 0,59 | **R$ 5,82** |
 | Anual | Pix | R$ 79,90 | R$ 0,79 | R$ 4,79 | **R$ 74,32** (R$ 6,19/mês) |
-| Anual | Cartão à vista | R$ 79,90 | R$ 4,37 | R$ 4,79 | **R$ 70,74** (R$ 5,90/mês) |
+| Anual | Cartão à vista | R$ 79,90 | R$ 3,18 | R$ 4,79 | **R$ 71,93** (R$ 5,99/mês) |
 
 Três leituras que mudam decisão:
 
 1. **Boleto em plano de R$ 9,90 é suicídio** — come 59% do valor. Se aceitar boleto, aceite só no anual.
-2. **Pix é o melhor meio de longe** (R$ 9,21 contra R$ 8,43). Cada assinante que migra de cartão para Pix vale R$ 0,78/mês — em 1.000 assinantes, R$ 780/mês.
-3. **O anual rende ~30% menos por mês** (R$ 5,90–6,19 contra R$ 8,43–9,21), mas trava 12 meses sem churn. Só empurre o anual se a retenção mensal for pior que isso — e ela é: churn de 10% ao mês destrói 72% da base em 12 meses.
+2. **Pix é o melhor meio** (R$ 9,21 contra R$ 8,92 no cartão D30 medido). Cada assinante que migra de cartão para Pix vale R$ 0,29/mês — em 1.000 assinantes, R$ 290/mês. (E o Pix cai na hora; o cartão D30 segura o caixa 30 dias.)
+3. **O anual rende ~30% menos por mês** (R$ 5,99–6,19 contra R$ 8,92–9,21), mas trava 12 meses sem churn. Só empurre o anual se a retenção mensal for pior que isso — e ela é: churn de 10% ao mês destrói 72% da base em 12 meses.
 
-**Premissa usada nas contas abaixo:** mix 50% Pix / 50% cartão → **R$ 8,82 líquido por assinante/mês**.
+**Premissa usada nas contas abaixo:** mix 50% Pix / 50% cartão → **R$ 9,07 líquido por assinante/mês** (as contas de break-even abaixo ainda usam R$ 8,82, conservador).
 
 ## 3. Pró-labore do sócio (CEO + dono + dev)
 

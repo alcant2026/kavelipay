@@ -119,6 +119,37 @@ fun KpSplitsScreen(
                 )
             }
 
+            // Partes em aberto do usuário como participante: o que ele deve
+            // e quando vence (a penalidade de score vem depois do prazo).
+            val minhas = estado.minhasPartes.orEmpty()
+            if (minhas.isNotEmpty()) {
+                item { Text("Você deve", style = TituloSecao) }
+                item {
+                    KpCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(horizontal = Spacing.md)) {
+                            minhas.forEachIndexed { indice, p ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 16.dp),
+                                ) {
+                                    Text(p.description, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "R$ ${Money.brl(p.valor)} · vence ${formatarData(p.venceEm)} · de ${p.dono}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (indice < minhas.lastIndex) HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             val splits = estado.splits?.itens.orEmpty()
             if (splits.isEmpty()) {
                 item {
