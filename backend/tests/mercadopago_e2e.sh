@@ -105,6 +105,16 @@ class H(BaseHTTPRequestHandler):
             meio = dados.get("payment_method_id") or ""
             if meio == "recusado":
                 self._json({"message": "o cartão foi recusado"}, 400); return
+            if meio == "pix2059":
+                if "application_fee" in dados:
+                    self._json({"message": "You cannot use application_fee with this payment.",
+                                "cause": [{"code": 2059,
+                                           "description": "You cannot use application_fee with this payment."}]}, 400)
+                    return
+                self._json({"id": "brick-pix2059", "status": "pending",
+                            "external_reference": dados.get("external_reference"),
+                            "transaction_amount": dados.get("transaction_amount")})
+                return
             if meio.startswith("pix"):
                 self._json({
                     "id": "brick-pix",
@@ -292,6 +302,17 @@ check "o pagamento leva a comissão do KaveliPay (recebido $FEE)" \
 PAGO_DB=$("${PSQL[@]}" -t -A -d "$DB" -c "SELECT mp_payment_id FROM charges WHERE id='$(get id <<<"$CH2")'")
 check "pagamento gravado na cobrança ($PAGO_DB)" \
     "$([ "$PAGO_DB" = "brick-pix" ] && echo true || echo false)"
+
+CH3=$(curl -s -X POST "$BASE/charges" -H "$AUTH" -H 'content-type: application/json' \
+    -d '{"description":"Pix com 2059","amount":"20.00","debtor_name":"Davi"}')
+TOKEN3=$("${PSQL[@]}" -t -A -d "$DB" -c "SELECT share_token FROM charges WHERE id='$(get id <<<"$CH3")'")
+PAGO3=$(curl -s -X POST "$BASE/cobranca/$TOKEN3/pagar" -H 'content-type: application/json' \
+    -d '{"payment_method_id":"pix2059","payer":{"email":"pagador@teste.com"}}')
+check "MP recusando application_fee (2059) não trava o pagamento" \
+    "$([ "$(get status <<<"$PAGO3")" = "pending" ] && echo true || echo false)"
+FEE3=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('application_fee'))" "$EXT_REF.pagamento" 2>/dev/null)
+check "retry sem application_fee quando o MP recusa (recebido $FEE3)" \
+    "$([ "$FEE3" = "None" ] && echo true || echo false)"
 
 echo
 echo "webhook não confia no corpo: só no status devolvido pela API"

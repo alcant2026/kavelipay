@@ -244,34 +244,57 @@ impl MercadoPago {
             corpo["notification_url"] = json!(url);
         }
 
-        let resposta = self
-            .http
-            .post(format!("{}/v1/payments", self.base_url))
-            .bearer_auth(self.token_de(dono)?)
-            // O Pix exige a chave; sem ela o Mercado Pago recusa o POST.
-            .header("X-Idempotency-Key", Uuid::new_v4().to_string())
-            .json(&corpo)
-            .send()
-            .await
-            .map_err(|e| AppError::Internal(anyhow::anyhow!("mercadopago: {e}")))?;
+        let token = self.token_de(dono)?;
+        for tentativa in 0..2 {
+            let resposta = self
+                .http
+                .post(format!("{}/v1/payments", self.base_url))
+                .bearer_auth(token)
+                // O Pix exige a chave; sem ela o Mercado Pago recusa o POST.
+                .header("X-Idempotency-Key", Uuid::new_v4().to_string())
+                .json(&corpo)
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(anyhow::anyhow!("mercadopago: {e}")))?;
 
-        let status = resposta.status();
-        let texto = resposta.text().await.unwrap_or_default();
-        let json: serde_json::Value = serde_json::from_str(&texto)
-            .map_err(|e| AppError::Internal(anyhow::anyhow!("mercadopago: resposta inválida: {e}")))?;
+            let status = resposta.status();
+            let texto = resposta.text().await.unwrap_or_default();
+            let json: serde_json::Value = serde_json::from_str(&texto).map_err(|e| {
+                AppError::Internal(anyhow::anyhow!("mercadopago: resposta inválida: {e}"))
+            })?;
 
-        if !status.is_success() {
+            if status.is_success() {
+                return Ok(json);
+            }
+
+            let mensagem = json
+                .pointer("/message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("tente outro meio de pagamento");
+
+            // O MP recusa application_fee em Pix e quando o token OAuth é da
+            // mesma conta dona da aplicação (erro 2059). Repete sem a comissão
+            // para o pagamento não ficar travado.
+            if tentativa == 0
+                && corpo.get("application_fee").is_some()
+                && mensagem.to_lowercase().contains("cannot use application_fee")
+            {
+                if let Some(obj) = corpo.as_object_mut() {
+                    obj.remove("application_fee");
+                }
+                continue;
+            }
+
             // 4xx é recusa de negócio (cartão recusado, valor inválido): o
             // app precisa mostrar o motivo, então a mensagem deles vai junto.
             return Err(AppError::Validation(format!(
-                "o Mercado Pago recusou o pagamento: {}",
-                json.pointer("/message")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("tente outro meio de pagamento")
+                "o Mercado Pago recusou o pagamento: {mensagem}"
             )));
         }
 
-        Ok(json)
+        Err(AppError::Internal(anyhow::anyhow!(
+            "mercadopago: tentativas de pagamento esgotadas"
+        )))
     }
 
     /// Cria a preferência de Checkout Pro. `volta` é para onde o Mercado Pago
