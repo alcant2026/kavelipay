@@ -44,8 +44,8 @@ android {
         applicationId = "com.kavelipay.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         // Define o nome base do APK (sem sufixos automáticos)
         setProperty("archivesBaseName", "KaveliPay")
         // O app é só pt-BR: sem isso ele carrega as traduções das bibliotecas

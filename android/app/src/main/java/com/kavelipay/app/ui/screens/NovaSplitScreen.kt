@@ -56,12 +56,15 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
         mutableStateOf(listOf(Parede("", ""), Parede("", "")))
     }
 
+    // Linha em branco (ex.: a segunda inicial) não conta: divisão com 1
+    // participante funciona sem precisar remover a linha vazia.
+    val partesValidas = partesPreenchidas(partes)
     // Soma por string: nunca `Double` em dinheiro (a regra do projeto).
-    val somaPartes = somaDecimal(partes.map { it.valor })
+    val somaPartes = somaDecimal(partesValidas.map { it.valor })
     val totalNum = total.toBigDecimalOrNull()
-    val fecha = totalNum != null && somaPartes != null && somaPartes == totalNum && partes.size >= 1 &&
+    val fecha = totalNum != null && somaPartes != null && somaPartes == totalNum && partesValidas.isNotEmpty() &&
         prazo.toIntOrNull()?.let { it in 1..365 } == true &&
-        partes.all { it.nome.isNotBlank() && it.valor.toBigDecimalOrNull()?.let { v -> v > java.math.BigDecimal.ZERO } == true }
+        partesValidas.all { it.nome.isNotBlank() && it.valor.toBigDecimalOrNull()?.let { v -> v > java.math.BigDecimal.ZERO } == true }
 
     Scaffold(topBar = { CabecalhoComVoltar("Nova divisão", aoVoltar) }) { padding ->
         LazyColumn(
@@ -223,7 +226,7 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
                         vm.criarSplit(
                             descricao = descricao.ifBlank { "Divisão de despesa" },
                             total = total,
-                            partes = partes.map { Triple(it.nome, it.valor, it.email) },
+                            partes = partesValidas.map { Triple(it.nome, it.valor, it.email) },
                             dueInDays = prazo.toIntOrNull() ?: 7,
                             onOk = aoSalvar,
                         )
@@ -237,7 +240,10 @@ fun KpNovaSplitScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: () -> Un
     }
 }
 
-private data class Parede(val nome: String, val valor: String, val email: String = "")
+internal data class Parede(val nome: String, val valor: String, val email: String = "")
+
+internal fun partesPreenchidas(partes: List<Parede>): List<Parede> =
+    partes.filterNot { it.nome.isBlank() && it.valor.isBlank() && it.email.isBlank() }
 
 /**
  * Soma exata de decimais em string.
