@@ -184,7 +184,7 @@ pub async fn list_bills(
         )));
     }
 
-    let hoje = chrono::Local::now().date_naive();
+    let hoje = chrono::Utc::now().date_naive();
 
     let itens = sqlx::query_as::<_, (
         Uuid,
@@ -411,7 +411,8 @@ type BillRow = (
 /// `is_overdue` é DERIVADO aqui, na leitura. Nunca vem do banco — o CHECK de
 /// `bills_status_check` impede que exista na tabela.
 fn convert(r: BillRow) -> BillResponse {
-    let hoje = chrono::Local::now().date_naive();
+    // Data UTC é a régua única (servidor e app) para vencido/hoje.
+    let hoje = chrono::Utc::now().date_naive();
     let is_overdue = r.7 == "PENDING" && r.8 < hoje;
 
     BillResponse {

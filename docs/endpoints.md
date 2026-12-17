@@ -30,7 +30,9 @@ handler.
 - `POST /bills` — cria como **sempre PENDING**; `amount` string, `due_date`
   `YYYY-MM-DD`, `linha_digitavel` opcional (texto livre — o app só lê/digita,
   nunca interpreta; ver lacuna 12B × seção 9 em `docs/spec.md`)
-- `GET /bills?status=&overdue=&limit=&offset=` — `?status=OVERDUE` é 422 de propósito
+- `GET /bills?status=&overdue=&limit=&offset=` — `?status=OVERDUE` é 422 de propósito.
+  "Hoje" para vencido (`is_overdue`), notificações, recorrência e mês default de
+  relatórios/orçamentos é a **data UTC** — a mesma régua do app
 - `POST /bills/{id}/pay` — marca pago o que o **usuário afirma** ter pago; gera
   transação `BILL_PAID`. Idempotente: segunda tentativa é 409 sem debitar de novo
 - `DELETE /bills/{id}` — cancela; só PENDING (pago é 409)

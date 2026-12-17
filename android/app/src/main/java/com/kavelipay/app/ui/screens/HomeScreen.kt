@@ -310,7 +310,7 @@ fun KpHomeScreen(
             // vencida — sem isso, é um cartão dizendo "nada" que empurra o saldo
             // para fora da dobra.
             estado.contas?.let { contasResponse ->
-                val hoje = java.time.LocalDate.now()
+                val hoje = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
                 val proximas = contasResponse.itens
                     .filter { it.status == "PENDING" }
                     .filter {

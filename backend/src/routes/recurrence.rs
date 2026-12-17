@@ -60,7 +60,7 @@ pub async fn generate(
 ) -> AppResult<(StatusCode, Json<GenerateResponse>)> {
     let wallet = wallet_ativa(&state, auth.user_id()).await?;
     let meses = req.months_ahead.unwrap_or(1).clamp(1, MAX_MESES);
-    let hoje = chrono::Local::now().date_naive();
+    let hoje = chrono::Utc::now().date_naive();
 
     let series = sqlx::query_as::<_, (
         Uuid,

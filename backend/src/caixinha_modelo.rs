@@ -185,22 +185,44 @@ pub fn saldo_em_aberto(movs: &[Movimento], membro: Uuid) -> Decimal {
     duas_casas((a - d).max(Decimal::ZERO))
 }
 
-/// Base do rendimento do mês: aportes confirmados ANTES do dia 1, menos
-/// devolução PARCIAL que não reduz (só a TOTAL zera). Sem pro rata —
-/// o combinado é juro sobre o valor pego.
+/// Base do rendimento do mês: principal do ciclo em aberto no início do mês.
+/// Aporte confirmado antes do dia 1 soma; devolução PARCIAL confirmada antes
+/// do dia 1 NÃO reduz (o combinado é juro sobre o valor pego, sem pro rata);
+/// a devolução que quita o saldo zera a base e o próximo aporte abre um ciclo
+/// novo — senão um empréstimo novo depois de quitado pagaria juro sobre a
+/// soma dos dois.
 pub fn base_do_mes(movs: &[Movimento], membro: Uuid, mes: Mes) -> Decimal {
     let inicio = mes.inicio_utc();
-    let do_membro = movs
+    // Devolução antes de aporte no mesmo instante: quitação + empréstimo novo
+    // no mesmo segundo conta como ciclo novo.
+    let mut eventos: Vec<(DateTime<Utc>, u8, Decimal)> = movs
         .iter()
-        .filter(|m| m.membro == membro)
-        .filter(|m| m.confirmado_em.is_some_and(|c| c < inicio));
-    let a = soma_filtrado(do_membro.clone(), APORTE, CONFIRMADO);
-    let d = soma_filtrado(do_membro, DEVOLUCAO, CONFIRMADO);
-    if d >= a {
-        Decimal::ZERO
-    } else {
-        duas_casas(a)
+        .filter(|m| m.membro == membro && m.status == CONFIRMADO)
+        .filter_map(|m| {
+            let quando = m.confirmado_em.filter(|c| *c < inicio)?;
+            match m.tipo.as_str() {
+                APORTE => Some((quando, 1, m.valor)),
+                DEVOLUCAO => Some((quando, 0, m.valor)),
+                _ => None,
+            }
+        })
+        .collect();
+    eventos.sort_by_key(|e| (e.0, e.1));
+
+    let mut saldo = Decimal::ZERO;
+    let mut base = Decimal::ZERO;
+    for (_, ordem, valor) in eventos {
+        if ordem == 1 {
+            saldo += valor;
+            base += valor;
+        } else {
+            saldo = (saldo - valor).max(Decimal::ZERO);
+            if saldo == Decimal::ZERO {
+                base = Decimal::ZERO;
+            }
+        }
     }
+    duas_casas(base)
 }
 
 /// Rendimento mensal: base × taxa / 100, HALF_UP em 2 casas. Base ou taxa
@@ -504,6 +526,21 @@ mod tests {
             mov(DEVOLUCAO, ana, "700.00", CONFIRMADO, None, antes_do_mes()),
         ];
         assert_eq!(saldo_em_aberto(&exagero, ana), dec("0.00"));
+    }
+
+    #[test]
+    fn quitacao_total_e_novo_aporte_abrem_ciclo_novo() {
+        let ana = Uuid::new_v4();
+        let mes = Mes::novo(2026, 12).unwrap();
+        let movs = vec![
+            mov(APORTE, ana, "600.00", CONFIRMADO, None, instante("2026-09-15 12:00:00")),
+            mov(DEVOLUCAO, ana, "600.00", CONFIRMADO, None, instante("2026-10-05 12:00:00")),
+            mov(APORTE, ana, "300.00", CONFIRMADO, None, instante("2026-10-20 12:00:00")),
+        ];
+        // Ciclo 1 quitado: dezembro inteiro só pode ser juro sobre o ciclo 2
+        // (300), nunca sobre a soma histórica (900).
+        assert_eq!(base_do_mes(&movs, ana, mes), dec("300.00"));
+        assert_eq!(devido_mes(&movs, ana, mes, taxa()), dec("9.00"));
     }
 
     #[test]

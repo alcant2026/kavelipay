@@ -44,8 +44,8 @@ android {
         applicationId = "com.kavelipay.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         // Define o nome base do APK (sem sufixos automáticos)
         setProperty("archivesBaseName", "KaveliPay")
         // O app é só pt-BR: sem isso ele carrega as traduções das bibliotecas
@@ -169,4 +169,7 @@ dependencies {
     // sendo build + Waydroid (tests_android.sh), que é o padrão do repositório.
     // `assembleRelease` não resolve esta config — build offline não quebra.
     testImplementation("junit:junit:4.13.2")
+    // Implementação real do org.json no JVM: sem ela o `JSONObject` do
+    // android.jar de teste é stub e não dá para testar parser de resposta.
+    testImplementation("org.json:json:20240303")
 }

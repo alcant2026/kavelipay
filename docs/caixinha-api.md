@@ -171,6 +171,7 @@ inválida.", que não casam no formato "{0} não encontrado").
 |---|---|---|
 | Recurso alheio/inexistente (`{id}`) | 404 | `Caixinha não encontrada.` |
 | Movimento inexistente ou de outro | 404 | `Movimento não encontrado.` |
+| `membro_id` que não é membro (propor rendimento/devolução) | 404 | `Membro não encontrado.` |
 | Chave desconhecida | 404 | `Chave inválida.` |
 | Chave correta, já usada | 409 | `Essa chave já foi usada.` |
 | Quem entra já é membro | 409 | `Você já está nesta caixinha.` |
@@ -180,6 +181,7 @@ inválida.", que não casam no formato "{0} não encontrado").
 | Não é quem propôs (cancelar) | 409 | `Só quem propôs pode cancelar.` |
 | Dono tenta aportar | 409 | `O responsável não aporta na própria caixinha.` |
 | Revalidação no confirm: pedido cheio / rendimento pago / devolvido | 409 | `O valor pedido já foi alcançado.` / `O rendimento deste mês já foi pago.` / `O saldo em aberto já foi quitado.` |
+| Revalidação no confirm com a base zerada por quitação total | 409 | `Não há rendimento em aberto neste mês.` |
 | Avaliação repetida | 409 | `Você já avaliou esta caixinha.` |
 | Valor inválido/zero (aporte, devolução, criação) | 422 | `valor deve ser maior que zero` / `Digite um valor maior que zero.` |
 | Aporte acima do disponível (com espaço) | 422 | `Faltam R$ 100,00 para completar o pedido.` (vírgula pt-BR) |
@@ -309,7 +311,9 @@ mês vencido sem rendimento pago         −10 por mês (máx. −60 por caixinh
 ```
 
 Vencimento do rendimento: **dia 10 do mês seguinte à competência**, 00:00 UTC
-(`2026-11` vence em `2026-12-10`). Atraso conta em meses inteiros.
+(`2026-11` vence em `2026-12-10`). Atraso conta em meses inteiros, e o mês só
+entra como vencido na penalidade depois desse dia 10 — mesma régua do
+pagamento.
 
 Freios anti-fraude (colusão entre conhecidos):
 
@@ -343,10 +347,12 @@ disponivel_aporte     = max(valor_pedido − arrecadado − arrecadado_pendente,
 progresso             = clamp(arrecadado / valor_pedido, 0, 1)   // 4 casas, f32
 aportado(m)           = Σ APORTE CONFIRMADO de m
 saldo_em_aberto(m)    = max(Σ APORTE CONF de m − Σ DEVOLUCAO CONF de m, 0)
-base(m, mes)          = a = Σ APORTE CONF de m com confirmado_em < dia 1 do mes
-                        d = Σ DEVOLUCAO CONF de m com confirmado_em < dia 1 do mes
-                        se d ≥ a então 0 senão a
-                        // devolução PARCIAL não reduz a base; total zera. Sem pro rata.
+base(m, mes)          = principal do CICLO em aberto no início do mes: percorre
+                        APORTE (+saldo/base) e DEVOLUCAO (−saldo) confirmados,
+                        com confirmado_em < dia 1 do mes, em ordem de confirmação;
+                        devolução PARCIAL não reduz a base (sem pro rata);
+                        quando o saldo zera a base zera e o próximo aporte abre
+                        um ciclo novo — quitar e pegar de novo não soma os ciclos
 devido_mes(m, mes)    = round_half_up(base × taxa_mensal / 100, 2)
 pago_mes(m, mes)      = Σ RENDIMENTO CONF de m no mes
 falta_mes(m, mes)     = max(devido_mes − pago_mes, 0)

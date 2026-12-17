@@ -87,8 +87,9 @@ class KaveliPayApi(private val sessao: SessionStore) {
                 JSONObject().put("refresh_token", refresh),
                 null,
             )
-            val access = r.getString("access_token")
-            val novoRefresh = r.getString("refresh_token")
+            val access = r.optString("access_token")
+            val novoRefresh = r.optString("refresh_token")
+            if (access.isBlank() || novoRefresh.isBlank()) return@runCatching false
             sessao.salvar(access, novoRefresh)
             true
         }.getOrDefault(false)
@@ -176,9 +177,9 @@ class KaveliPayApi(private val sessao: SessionStore) {
             return (0 until arr.length()).mapNotNull { i ->
                 arr.optJSONObject(i)?.let {
                     Categoria(
-                        id = it.getString("id"),
-                        nome = it.getString("name"),
-                        kind = it.getString("kind"),
+                        id = it.optString("id"),
+                        nome = it.optString("name"),
+                        kind = it.optString("kind"),
                         cor = if (it.isNull("color")) null else it.optString("color"),
                         // Sem isto as 14 padrão aparecem como "Personalizada",
                         // porque o backend também dá cor a elas.
@@ -194,9 +195,9 @@ class KaveliPayApi(private val sessao: SessionStore) {
             cor?.takeIf { it.isNotBlank() }?.let { corpo.put("color", it) }
             val r = ApiClient.post("/categories", corpo, token)
             return Categoria(
-                id = r.getString("id"),
-                nome = r.getString("name"),
-                kind = r.getString("kind"),
+                id = r.optString("id"),
+                nome = r.optString("name"),
+                kind = r.optString("kind"),
                 cor = if (r.isNull("color")) null else r.optString("color"),
             )
         }
@@ -418,7 +419,7 @@ suspend fun chargeQr(chargeId: String): ChargeQr? =
      */
     suspend fun checkoutPlano(plano: String): String {
         val resposta = ApiClient.post("/billing/checkout", JSONObject().put("plano", plano), token)
-        return resposta.getString("url")
+        return resposta.optString("url")
     }
 
     // ── Conta do Mercado Pago (recebe as cobranças) ───────────────────────────
@@ -432,7 +433,7 @@ suspend fun chargeQr(chargeId: String): ChargeQr? =
      * Buscada com o token no header porque num WebView não dá para mandar
      * header na navegação; o app abre só o domínio do Mercado Pago.
      */
-    suspend fun linkMp(): String = ApiClient.get("/mercadopago/link", token).getString("url")
+    suspend fun linkMp(): String = ApiClient.get("/mercadopago/link", token).optString("url")
 
     suspend fun desconectarMp() {
         ApiClient.delete("/mercadopago/conta", null, token)

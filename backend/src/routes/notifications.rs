@@ -50,7 +50,7 @@ pub async fn generate(
     auth: crate::auth::AuthUser,
 ) -> AppResult<Json<GenerateResponse>> {
     let wallet = wallet_ativa(&state, auth.user_id()).await?;
-    let hoje = chrono::Local::now().date_naive();
+    let hoje = chrono::Utc::now().date_naive();
     let limite = hoje + chrono::Duration::days(DIAS_ANTES as i64);
 
     // Um único INSERT para os dois tipos: CASE decide pelo sinal de

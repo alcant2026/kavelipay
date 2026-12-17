@@ -241,11 +241,19 @@ pub async fn criar(
     }
     let mes = mes_da_query(&q)?;
 
+    let mut tx = state.db.begin().await?;
+    // Trava a linha do dono: dois POSTs simultâneos serializam aqui e o
+    // segundo enxerga a caixinha já criada (sem duas grátis).
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(auth.user_id())
+        .execute(&mut *tx)
+        .await?;
+
     let existentes = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM caixinhas WHERE dono_user_id = $1",
     )
     .bind(auth.user_id())
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await?;
     if existentes >= LIMITE_CAIXINHAS {
         return Err(AppError::NaoValido("limite de caixinhas atingido".into()));
@@ -257,7 +265,6 @@ pub async fn criar(
         crate::routes::billing::exigir_premium_do_token(&auth)?;
     }
 
-    let mut tx = state.db.begin().await?;
     let id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO caixinhas
              (dono_user_id, nome, valor_pedido, taxa_mensal, previsao_quitacao, telefone_dono)
@@ -534,6 +541,7 @@ pub async fn propor_rendimento(
             "Só o responsável pode propor o rendimento.".into(),
         ));
     }
+    checar_membro(&mut tx, id, req.membro_id).await?;
 
     let movs = movimentos_da_caixinha(&mut *tx, id).await?;
     let modelo_movs = movs.iter().map(para_modelo).collect::<Vec<_>>();
@@ -587,6 +595,7 @@ pub async fn propor_devolucao(
             "Só o responsável pode propor a devolução.".into(),
         ));
     }
+    checar_membro(&mut tx, id, req.membro_id).await?;
 
     let movs = movimentos_da_caixinha(&mut *tx, id).await?;
     let modelo_movs = movs.iter().map(para_modelo).collect::<Vec<_>>();
@@ -669,9 +678,14 @@ pub async fn confirmar_movimento(
             let ja_pago = modelo::pago_mes(&modelo_movs, mov.2, competencia);
             let devido = modelo::devido_mes(&modelo_movs, mov.2, competencia, caixinha.4);
             if ja_pago + mov.3 > devido {
-                return Err(AppError::Conflict(
-                    "O rendimento deste mês já foi pago.".into(),
-                ));
+                // Base zerada entre propor e confirmar (quitação total) não é
+                // "já foi pago" — a mensagem precisa dizer a verdade.
+                let mensagem = if devido <= Decimal::ZERO {
+                    "Não há rendimento em aberto neste mês."
+                } else {
+                    "O rendimento deste mês já foi pago."
+                };
+                return Err(AppError::Conflict(mensagem.into()));
             }
         }
         modelo::DEVOLUCAO => {
@@ -973,6 +987,27 @@ async fn acesso(
     Ok((caixinha, eh_dono))
 }
 
+/// `membro_id` de proposta precisa ser membro de verdade — sem isso o dono
+/// recebia "não há rendimento/saldo" para um UUID que nem está na caixinha.
+async fn checar_membro(
+    tx: &mut Transaction<'_, Postgres>,
+    caixinha_id: Uuid,
+    membro: Uuid,
+) -> AppResult<()> {
+    let existe = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM caixinha_membros
+                         WHERE caixinha_id = $1 AND user_id = $2)",
+    )
+    .bind(caixinha_id)
+    .bind(membro)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !existe {
+        return Err(AppError::NaoEncontrado("Membro não encontrado.".into()));
+    }
+    Ok(())
+}
+
 /// Movimento travado (`FOR UPDATE`) dentro da caixinha. A visibilidade vale
 /// aqui também: movimento de outro membro é 404 `Movimento não encontrado.`
 /// para quem não pode vê-lo — a fronteira do detalhe não tem exceção.
@@ -1087,15 +1122,52 @@ pub async fn score_do_dono(db: &PgPool, dono: Uuid) -> AppResult<(i32, i32)> {
         })
         .collect();
 
+    // Todos os movimentos das caixinhas do dono numa query só (antes era uma
+    // por caixinha). `totais_mes` só olha os campos do modelo.
+    type MovScoreRow = (
+        Uuid,
+        String,
+        Uuid,
+        Decimal,
+        Option<NaiveDate>,
+        String,
+        Uuid,
+        DateTime<Utc>,
+        Option<DateTime<Utc>>,
+    );
+    let movs_rows = sqlx::query_as::<_, MovScoreRow>(
+        "SELECT m.caixinha_id, m.tipo, m.membro_user_id, m.valor, m.competencia,
+                m.status, m.proposto_por, m.criado_em, m.confirmado_em
+           FROM caixinha_movimentos m
+           JOIN caixinhas c ON c.id = m.caixinha_id
+          WHERE c.dono_user_id = $1",
+    )
+    .bind(dono)
+    .fetch_all(db)
+    .await?;
+    let mut movs_por_caixinha: HashMap<Uuid, Vec<modelo::Movimento>> = HashMap::new();
+    for (cid, tipo, membro, valor, competencia, status, _, _, confirmado_em) in movs_rows {
+        movs_por_caixinha.entry(cid).or_default().push(modelo::Movimento {
+            tipo,
+            membro,
+            valor,
+            competencia: competencia.map(mes_da_data),
+            status,
+            confirmado_em,
+        });
+    }
+
     let atual = Mes::atual_utc();
+    let agora = Utc::now();
     let mut penalidades = Vec::new();
     for (caixinha_id, taxa) in &caixinhas {
-        let movs = movimentos_da_caixinha(db, *caixinha_id).await?;
-        let modelo_movs = movs.iter().map(para_modelo).collect::<Vec<_>>();
+        let Some(movs) = movs_por_caixinha.get(caixinha_id) else {
+            continue;
+        };
         let mut ids: Vec<Uuid> = movs
             .iter()
-            .filter(|m| m.1 == modelo::APORTE && m.5 == modelo::CONFIRMADO)
-            .map(|m| m.2)
+            .filter(|m| m.tipo == modelo::APORTE && m.status == modelo::CONFIRMADO)
+            .map(|m| m.membro)
             .collect();
         ids.sort();
         ids.dedup();
@@ -1105,8 +1177,8 @@ pub async fn score_do_dono(db: &PgPool, dono: Uuid) -> AppResult<(i32, i32)> {
         }
         let Some(primeiro_aporte) = movs
             .iter()
-            .filter(|m| m.1 == modelo::APORTE && m.5 == modelo::CONFIRMADO)
-            .filter_map(|m| m.8)
+            .filter(|m| m.tipo == modelo::APORTE && m.status == modelo::CONFIRMADO)
+            .filter_map(|m| m.confirmado_em)
             .min()
         else {
             continue;
@@ -1117,7 +1189,12 @@ pub async fn score_do_dono(db: &PgPool, dono: Uuid) -> AppResult<(i32, i32)> {
         while (comp.ano, comp.mes) < (atual.ano, atual.mes)
             && meses_atrasados < caixinha_score::MESES_ATRASO_MAX
         {
-            if modelo::totais_mes(&modelo_movs, &ids, comp, *taxa).2 > Decimal::ZERO {
+            // Só mês VENCIDO: passou o dia 10 do mês seguinte à competência —
+            // a mesma régua do `atraso_meses` no pagamento. Sem isso o mês
+            // levaria −10 já no dia 1, nove dias antes do vencimento.
+            if agora > caixinha_score::vencimento(comp)
+                && modelo::totais_mes(movs, &ids, comp, *taxa).2 > Decimal::ZERO
+            {
                 meses_atrasados += 1;
             }
             comp = comp.proximo();
@@ -1143,7 +1220,6 @@ pub async fn score_do_dono(db: &PgPool, dono: Uuid) -> AppResult<(i32, i32)> {
     .fetch_all(db)
     .await?;
 
-    let agora = Utc::now();
     let mut donos_pagos: HashSet<Uuid> = HashSet::new();
     let mut meses_por_split: HashMap<Uuid, i32> = HashMap::new();
     for (split_id, vence, settled_at, dono_split) in divisao_rows {

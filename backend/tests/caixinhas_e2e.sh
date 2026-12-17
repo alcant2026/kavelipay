@@ -514,6 +514,23 @@ check "mensagem é 'Não há rendimento em aberto neste mês.' (recebido ${MSG:-
 
 RESPOSTA=$(req -X POST "$BASE/caixinhas/$CAIXINHA/rendimentos" -H "$AUTH_A" \
     -H 'content-type: application/json' \
+    -d "{\"membro_id\":\"$DAVE_ID\",\"competencia\":\"$MES_PROX\"}")
+C_REND_NAO_MEMBRO="${RESPOSTA##*$'\n'}"
+check "rendimento para quem não é membro é 404 (recebido $C_REND_NAO_MEMBRO)" \
+    "$([ "$C_REND_NAO_MEMBRO" = "404" ] && echo true || echo false)"
+MSG=$(campo message <<<"${RESPOSTA%$'\n'*}")
+check "mensagem é 'Membro não encontrado.' (recebido ${MSG:-vazio})" \
+    "$([ "$MSG" = "Membro não encontrado." ] && echo true || echo false)"
+
+RESPOSTA=$(req -X POST "$BASE/caixinhas/$CAIXINHA/devolucoes" -H "$AUTH_A" \
+    -H 'content-type: application/json' \
+    -d "{\"membro_id\":\"$DAVE_ID\",\"amount\":\"10.00\"}")
+C_DEV_NAO_MEMBRO="${RESPOSTA##*$'\n'}"
+check "devolução para quem não é membro é 404 (recebido $C_DEV_NAO_MEMBRO)" \
+    "$([ "$C_DEV_NAO_MEMBRO" = "404" ] && echo true || echo false)"
+
+RESPOSTA=$(req -X POST "$BASE/caixinhas/$CAIXINHA/rendimentos" -H "$AUTH_A" \
+    -H 'content-type: application/json' \
     -d "{\"membro_id\":\"$BOB_ID\",\"competencia\":\"$MES_ALEM\"}")
 C_REND_ALEM="${RESPOSTA##*$'\n'}"
 check "competência acima do próximo mês é 422 (recebido $C_REND_ALEM)" \
@@ -1005,8 +1022,12 @@ MOV_ANTIGO=$(python3 -c 'import uuid; print(uuid.uuid4())')
 
 DETALHE_ATRASO=$(curl -s "$BASE/caixinhas/$CAIXINHA" -H "$AUTH_A")
 SCORE_ATRASO=$(campo responsavel_score <<<"$DETALHE_ATRASO")
-check "dois meses vencidos sem pagamento: 595 - 20 = 575 (recebido ${SCORE_ATRASO:-vazio})" \
-    "$([ "$SCORE_ATRASO" = "575" ] && echo true || echo false)"
+# Do aporte em M-3, M-2 está vencido sempre (venceu dia 10 de M-1); M-1 só
+# vence no dia 10 do mês atual — a penalidade respeita essa régua.
+DIA_UTC=$(date -u +%d)
+if [ "$DIA_UTC" -ge 10 ]; then ESPERADO_ATRASO=575; else ESPERADO_ATRASO=585; fi
+check "meses vencidos sem pagamento: 595 - 10×meses = $ESPERADO_ATRASO (recebido ${SCORE_ATRASO:-vazio})" \
+    "$([ "$SCORE_ATRASO" = "$ESPERADO_ATRASO" ] && echo true || echo false)"
 
 echo
 echo "fora do ledger: nenhum saldo mudou do começo ao fim"

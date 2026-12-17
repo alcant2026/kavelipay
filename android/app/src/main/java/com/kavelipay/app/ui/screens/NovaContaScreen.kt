@@ -37,6 +37,7 @@ import com.kavelipay.app.ui.components.KpCard
 import com.kavelipay.app.ui.components.Money
 import com.kavelipay.app.ui.theme.Spacing
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 /**
  * Criar conta a pagar (boleto, conta do mês).
@@ -65,8 +66,9 @@ fun KpNovaContaScreen(
     var beneficiario by rememberSaveable { mutableStateOf("") }
     var linhaDigitavel by rememberSaveable { mutableStateOf("") }
     // Prefill no formato que o cliente digita: o campo nunca abre em ISO.
+    // Data UTC: a mesma régua do backend para vencido/hoje.
     var vencimento by rememberSaveable {
-        mutableStateOf(Money.dataAno(LocalDate.now().toString()))
+        mutableStateOf(Money.dataAno(LocalDate.now(ZoneOffset.UTC).toString()))
     }
     var mostrarParcelamento by remember { mutableStateOf(false) }
 

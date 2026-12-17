@@ -619,7 +619,7 @@ fn mes_da_query(mes: Option<&str>) -> AppResult<String> {
                 .map(|_| m.to_string())
                 .map_err(|_| AppError::NaoValido("mês deve ser YYYY-MM".into()))
         }
-        None => Ok(chrono::Local::now().format("%Y-%m").to_string()),
+        None => Ok(chrono::Utc::now().format("%Y-%m").to_string()),
     }
 }
 

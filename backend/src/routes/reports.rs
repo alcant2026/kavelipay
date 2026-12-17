@@ -303,7 +303,7 @@ fn periodo(month: Option<&str>, all_time: bool) -> AppResult<(chrono::DateTime<c
         return Ok((inicio_do_epoch(), None));
     }
 
-    let hoje = chrono::Local::now().date_naive();
+    let hoje = chrono::Utc::now().date_naive();
 
     let texto = month
         .map(str::trim)

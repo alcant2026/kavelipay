@@ -395,9 +395,9 @@ fun JSONObject.paraHistorico() = Historico(
  * cobrança e divisão, e o campo é a data do evento de cada um.
  */
 fun JSONObject.paraItemHistorico() = ItemHistorico(
-    kind = getString("kind"),
-    title = getString("title"),
-    amount = getString("amount"),
+    kind = optString("kind"),
+    title = optString("title"),
+    amount = optString("amount", "0.00"),
     isSaida = optBoolean("is_saida"),
     // `occurred_at`, não `created_at`: o feed unificado serve eventos que não
     // são linhas do ledger (uma cobrança recebida, um boleto cancelado), e o
@@ -418,9 +418,9 @@ fun JSONObject.paraListaSessoes() = ListaSessoes(
 )
 
 fun JSONObject.paraSessao() = Sessao(
-    id = getString("id"),
-    createdAt = getString("created_at"),
-    expiresAt = getString("expires_at"),
+    id = optString("id"),
+    createdAt = optString("created_at"),
+    expiresAt = optString("expires_at"),
 )
 
 /**
