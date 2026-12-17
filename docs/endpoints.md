@@ -50,7 +50,7 @@ handler.
   preferência leva `external_reference = parte:<id>`; o webhook do MP consulta o
   pagamento na API deles e só então quita a parte, gravando `mp_payment_id`. Quem
   confirma o pagamento é o MP, não o clique do dono. Também leva
-  `marketplace_fee` de 1% (piso R$ 0,49, teto R$ 4,90)
+  `application_fee` de 1% (piso R$ 0,49, teto R$ 4,90)
 - `POST /charges` — cria cobrança e devolve o QR. **NÃO gera lançamento**.
   Tetos de abuso (422 com `message` em pt-BR): R$ 1.000 por cobrança, R$ 2.000
   somados por carteira em 24h — R$ 200 nos primeiros 7 dias da conta — e 20
@@ -84,7 +84,7 @@ handler.
   status aqui. O valor cheio vai para a conta do dono da cobrança (a
   preferência é criada com o OAuth dele; sem conta conectada é 422). Só a
   comissão de 1% (piso R$ 0,49, teto R$ 4,90, calculado do banco) sai do
-  vendedor via `marketplace_fee` e é depositada na conta do KaveliPay
+  vendedor via `application_fee` e é depositada na conta do KaveliPay
 - `POST /webhooks/mercadopago` — público. Se `MP_WEBHOOK_SECRET` estiver
   configurado, a assinatura `x-signature` (HMAC-SHA256) é validada e evento
   inválido leva 401; sem o segredo, aceita e reconfere na API como antes. O

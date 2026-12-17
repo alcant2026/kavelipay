@@ -286,7 +286,7 @@ BEARER=$(cat "$EXT_REF.bearer" 2>/dev/null)
 check "o pagamento sai com o token do VENDEDOR, não da aplicação (recebido $BEARER)" \
     "$([ "$BEARER" = "Bearer tok-vendedor" ] && echo true || echo false)"
 # Comissão sobre R$ 12,30: 1% = 0,12 → piso de R$ 0,49.
-FEE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('marketplace_fee'))" "$EXT_REF.pagamento" 2>/dev/null)
+FEE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('application_fee'))" "$EXT_REF.pagamento" 2>/dev/null)
 check "o pagamento leva a comissão do KaveliPay (recebido $FEE)" \
     "$([ "$FEE" = "0.49" ] && echo true || echo false)"
 PAGO_DB=$("${PSQL[@]}" -t -A -d "$DB" -c "SELECT mp_payment_id FROM charges WHERE id='$(get id <<<"$CH2")'")
@@ -441,7 +441,7 @@ check "segundo POST reaproveita o mesmo pagamento (recebido $(get status <<<"$PA
     "$([ "$(get status <<<"$PAGO_PARTE2")" = "approved" ] && echo true || echo false)"
 
 # Parte de R$ 20,00: 1% seria R$ 0,20, então vale o piso de R$ 0,49.
-FEE_PARTE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('marketplace_fee'))" "$EXT_REF.pagamento" 2>/dev/null)
+FEE_PARTE=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('application_fee'))" "$EXT_REF.pagamento" 2>/dev/null)
 check "a parte também leva comissão, no piso de R$ 0,49 (recebido $FEE_PARTE)" \
     "$([ "$FEE_PARTE" = "0.49" ] && echo true || echo false)"
 

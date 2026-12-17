@@ -748,7 +748,7 @@ pub async fn pagar_pela_pagina(
     corpo["external_reference"] = serde_json::json!(c.id.to_string());
     let taxa = crate::mercadopago::taxa_da_transacao(c.amount);
     if taxa > Decimal::ZERO {
-        corpo["marketplace_fee"] = serde_json::json!(
+        corpo["application_fee"] = serde_json::json!(
             taxa.to_string()
                 .parse::<f64>()
                 .map_err(|e| AppError::InvalidAmount(format!("valor inválido: {e}")))?
