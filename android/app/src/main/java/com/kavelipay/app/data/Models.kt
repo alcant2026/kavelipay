@@ -771,3 +771,40 @@ fun JSONObject.paraParcela() = Parcela(
     dueDate = optString("due_date"),
     billId = optString("bill_id"),
 )
+
+/**
+ * Oferta da vitrine de parceiros (`GET /parceiros`).
+ *
+ * SEM PREÇO de propósito (ver `migrations/0011_parceiros.sql`): o preço
+ * verdadeiro é sempre o da loja, no destino. `destinoUrl` já traz os
+ * parâmetros de rastreio — não reescrever (adulteraria a comissão).
+ */
+data class OfertaParceiro(
+    val id: String,
+    val loja: String,
+    val titulo: String,
+    val imagemUrl: String,
+    val destinoUrl: String,
+)
+
+internal fun JSONObject.paraOfertaParceiro() = OfertaParceiro(
+    id = optString("id"),
+    loja = optString("loja"),
+    titulo = optString("titulo"),
+    imagemUrl = if (isNull("imagem_url")) "" else optString("imagem_url"),
+    destinoUrl = optString("destino_url"),
+)
+
+data class PaginaParceiros(
+    val itens: List<OfertaParceiro>,
+    val total: Int,
+    val limit: Int,
+    val offset: Int,
+)
+
+internal fun JSONObject.paraPaginaParceiros() = PaginaParceiros(
+    itens = optJSONArray("itens").paraObjetos { it.paraOfertaParceiro() },
+    total = optInt("total"),
+    limit = optInt("limit", 10),
+    offset = optInt("offset"),
+)

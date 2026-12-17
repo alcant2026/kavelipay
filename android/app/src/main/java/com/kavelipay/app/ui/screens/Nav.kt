@@ -69,6 +69,8 @@ private object Rota {
     const val METAS = "metas"
     const val DEVEDORES = "devedores"
     const val PARCELAR = "parcelar"
+    const val PARCEIROS = "parceiros"
+    const val PARCEIRO = "parceiro"
 }
 
 /**
@@ -154,6 +156,7 @@ fun KpRaiz(
                 aoVerOrcamentos = { nav.navigate(Rota.ORCAMENTOS) },
                 aoVerMetas = { nav.navigate(Rota.METAS) },
                 aoVerDevedores = { nav.navigate(Rota.DEVEDORES) },
+                aoVerParceiros = { nav.navigate(Rota.PARCEIROS) },
                 aoVerNotificacoes = { nav.navigate(Rota.NOTIFICACOES) },
                 aoNovaDespesa = { nav.navigate(Rota.NOVA_DESPESA) },
                 aoNovaConta = { nav.navigate(Rota.NOVA_CONTA) },
@@ -363,6 +366,23 @@ fun KpRaiz(
         }
         composable(Rota.DEVEDORES) {
             KpDevedoresScreen(vm, aoVoltar = { nav.popBackStack() })
+        }
+        composable(Rota.PARCEIROS) {
+            KpParceirosScreen(
+                vm = vm,
+                aoVoltar = { nav.popBackStack() },
+                aoAbrir = { oferta -> nav.navigate("${Rota.PARCEIRO}/${oferta.id}") },
+            )
+        }
+        composable(
+            route = "${Rota.PARCEIRO}/{ofertaId}",
+            arguments = listOf(navArgument("ofertaId") { type = NavType.StringType }),
+        ) { backStackEntry ->
+            val ofertaId = backStackEntry.arguments?.getString("ofertaId").orEmpty()
+            KpParceiroWebScreen(
+                oferta = estado.parceiros.firstOrNull { it.id == ofertaId },
+                aoVoltar = { nav.popBackStack() },
+            )
         }
 
     }

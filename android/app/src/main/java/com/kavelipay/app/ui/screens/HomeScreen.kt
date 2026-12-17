@@ -119,6 +119,7 @@ fun KpHomeScreen(
     aoVerOrcamentos: () -> Unit = {},
     aoVerMetas: () -> Unit = {},
     aoVerDevedores: () -> Unit = {},
+    aoVerParceiros: () -> Unit = {},
     // Defaults para a Home continuar compilável sem quem os injeta (o Nav
     // antigo não passa esses quatro); quem alimenta é a raiz, no commit que
     // traz as rotas novas.
@@ -476,6 +477,13 @@ fun KpHomeScreen(
                             rotulo = "Quem me deve",
                             subtitulo = "Divisões pendentes, agregadas por pessoa",
                             onClick = aoVerDevedores,
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                        KpMenuRow(
+                            icone = Icons.Default.Storefront,
+                            rotulo = "Parceiros",
+                            subtitulo = "Vitrine de lojas de terceiros: indicação, não venda",
+                            onClick = aoVerParceiros,
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                         // Saíram da fila de atalhos para cá: continuam a um

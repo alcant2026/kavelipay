@@ -26,6 +26,7 @@ import com.kavelipay.app.data.ListaCharges
 import com.kavelipay.app.data.ListaSessoes
 import com.kavelipay.app.data.ListaSplits
 import com.kavelipay.app.data.Notificacao
+import com.kavelipay.app.data.OfertaParceiro
 import com.kavelipay.app.data.Perfil
 import com.kavelipay.app.data.ContaMp
 import com.kavelipay.app.data.Plano
@@ -141,6 +142,11 @@ data class EstadoApp(
     val orcamentos: List<Orcamento>? = null,
     val metas: List<Meta>? = null,
     val devedores: List<Devedor>? = null,
+
+    // Vitrine de parceiros: conteúdo, não dinheiro. Falha silenciosa.
+    val parceiros: List<OfertaParceiro> = emptyList(),
+    val parceirosTotal: Int = 0,
+    val carregandoMaisParceiros: Boolean = false,
 
     /**
      * A geração de lembretes (`POST /notifications/generate`) falhou. Erro
@@ -288,6 +294,10 @@ class AppViewModel(
                     // Resumo da carteira (disponível × comprometido). Falha
                     // silenciosa: a Home mostra o saldo sem ele.
                     val resumo = async { runCatching { api.resumo() }.getOrNull() }
+                    // Vitrine de parceiros: silenciosa de propósito. Se cair,
+                    // a Home continua inteira — propaganda indisponível não é
+                    // erro do usuário.
+                    val parceiros = async { runCatching { api.parceiros() }.getOrNull() }
 
                     val resultadoRelatorio = relatorio.await()
 
@@ -306,6 +316,8 @@ class AppViewModel(
                             lembretesIndisponiveis = lembretes.isFailure,
                             naoLidas = naoLidas.await(),
                             resumo = resumo.await(),
+                            parceiros = parceiros.await()?.itens.orEmpty(),
+                            parceirosTotal = parceiros.await()?.total ?: 0,
                         )
                     }
                 }
@@ -313,6 +325,57 @@ class AppViewModel(
                 // Token expirado ou rede caída: uma mensagem e o usuário
                 // reautentica. Não mostrar tela branca.
                 _estado.update { it.copy(carregando = false, erro = mensagemDe(e)) }
+            }
+        }
+    }
+
+    /** Primeira página da vitrine, sem refazer a Home inteira. */
+    fun carregarParceiros() {
+        viewModelScope.launch {
+            _estado.update { it.copy(carregandoMaisParceiros = true) }
+            val pagina = runCatching { api.parceiros() }
+            _estado.update { estado ->
+                pagina.fold(
+                    onSuccess = { primeira ->
+                        estado.copy(
+                            parceiros = primeira.itens,
+                            parceirosTotal = primeira.total,
+                            carregandoMaisParceiros = false,
+                        )
+                    },
+                    onFailure = { estado.copy(carregandoMaisParceiros = false) },
+                )
+            }
+        }
+    }
+
+    /**
+     * Próxima página, anexada ao fim. Pede pelo tamanho já carregado, não
+     * por contador: se o admin desativar uma oferta no meio, o offset não
+     * diverge da tela.
+     */
+    fun carregarMaisParceiros() {
+        val atual = _estado.value
+        if (atual.carregandoMaisParceiros) return
+        if (atual.parceiros.isNotEmpty() && atual.parceiros.size >= atual.parceirosTotal) return
+
+        viewModelScope.launch {
+            _estado.update { it.copy(carregandoMaisParceiros = true) }
+            val pagina = runCatching { api.parceiros(offset = atual.parceiros.size) }
+            _estado.update { estado ->
+                pagina.fold(
+                    onSuccess = { proxima ->
+                        val novos = proxima.itens.filter { nova ->
+                            estado.parceiros.none { it.id == nova.id }
+                        }
+                        estado.copy(
+                            parceiros = estado.parceiros + novos,
+                            parceirosTotal = proxima.total,
+                            carregandoMaisParceiros = false,
+                        )
+                    },
+                    onFailure = { estado.copy(carregandoMaisParceiros = false) },
+                )
             }
         }
     }

@@ -12,6 +12,7 @@ pub mod history;
 pub mod lgpd;
 pub mod mp_conta;
 pub mod notifications;
+pub mod parceiros;
 pub mod planejamento;
 pub mod profile;
 pub mod recurrence;
@@ -197,6 +198,11 @@ pub fn router(state: AppState) -> Router {
         .route("/assinar/{token}", get(billing::pagina_assinatura))
         .route("/assinar/{token}/pagar", post(billing::pagar_assinatura))
         .route("/admin/assinaturas/codigos", post(billing::gerar_codigo))
+        // Vitrine de parceiros (indicação de afiliado): leitura pelo usuário
+        // logado; cadastro e desativação só pelo admin.
+        .route("/parceiros", get(parceiros::list))
+        .route("/admin/parceiros", post(parceiros::criar))
+        .route("/admin/parceiros/{id}", delete(parceiros::desativar))
         // LGPD
         .route("/lgpd/export.csv", get(lgpd::export_csv))
         .route("/lgpd/account", delete(lgpd::delete_account))

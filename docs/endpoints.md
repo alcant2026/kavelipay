@@ -173,6 +173,16 @@ conectada a página pública avisa e não oferece pagar.
   NOTHING` + retry; usado é histórico que a API **nunca** devolve — a UI do
   dono mostra só o código atual.
 
+## Parceiros (vitrine de indicação)
+
+- `GET /parceiros?limit=10&offset=0` — ofertas ativas, da mais nova para a mais antiga (`criado_em DESC`), página de 10 (teto 50). Resposta `{itens, total, limit, offset}`. Exige login (`AuthUser`), mas não filtra por usuário: a vitrine é a mesma para todos e não tem dado de ninguém.
+- **Sem campo de preço**, de propósito: o preço verdadeiro é o da loja, no destino. O card diz "ver preço na loja".
+- `POST /admin/parceiros` — cadastro pelo dono. Header `X-Admin-Token` (`ADMIN_TOKEN`, mínimo 24 caracteres). Corpo `{link, titulo?, imagem?, loja?}`: `link` precisa ser `https://`; sem `titulo`/`imagem` o servidor busca `og:title`/`og:image` da página (timeout 6 s, corpo até 512 KB); se a loja bloquear a leitura, 422 pedindo `titulo`. A loja é deduzida do domínio (`mercadolivre.com.br` → Mercado Livre, senão o rótulo capitalizado). Link que responde 404/410 é recusado com 422; 403/429/5xx são aceitos (bot-block/instabilidade não significam link morto). `201` com a oferta; link já ativo é `409`; link desativado é reativado e volta ao topo.
+- `DELETE /admin/parceiros/{id}` — desativa (`ativo = FALSE`), `204`; id inexistente/já desativado é `404`. Mesmo `X-Admin-Token`.
+- `scripts/verificar_ofertas.sh [--desativar]` — varre a vitrine e testa o destino de cada oferta (404/410 = `MORTA`; sem resposta não conta). Com `--desativar` chama o DELETE acima.
+- A compra acontece na loja, numa WebView do app. Nada toca o ledger. Oferta que morre depois de cadastrada vira "Essa indicação saiu do ar" na WebView (404/410), com "Tentar de novo" e "Abrir no navegador". Soft 404 (200 com "não encontrado" no HTML) não é detectável — limitação assumida.
+- `imagem_url` pode ser nula (o app mostra o ícone de loja). Quando existe, é `https://` por `CHECK` no banco; `destino_url` também — e a WebView recusa `http`/`file`/`javascript` via `classificarDestinoWeb` (`NavegacaoWebTest`).
+
 ## Assinatura premium (billing)
 
 > A assinatura é **receita da empresa**, não dinheiro do usuário: vive em

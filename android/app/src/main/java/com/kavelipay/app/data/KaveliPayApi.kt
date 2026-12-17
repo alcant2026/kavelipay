@@ -592,6 +592,15 @@ suspend fun chargeQr(chargeId: String): ChargeQr? =
         categoryId?.let { corpo.put("category_id", it) }
         return ApiClient.post("/bills/parcelar", corpo, token).paraParcelamento()
     }
+
+    // ── Vitrine de parceiros (indicação de afiliado) ─────────────────────────
+
+    /**
+     * `GET /parceiros?limit=&offset=` — ofertas ativas, da mais nova para a
+     * mais antiga. Lista vazia quando não há oferta: o app não inventa card.
+     */
+    suspend fun parceiros(limit: Int = 10, offset: Int = 0): PaginaParceiros =
+        ApiClient.get("/parceiros?limit=$limit&offset=$offset", token).paraPaginaParceiros()
 }
 
 /**
