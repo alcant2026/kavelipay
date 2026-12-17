@@ -167,6 +167,12 @@ como emitir código de assinatura. Ao ler o token de volta, cuidado com o `=`: e
 base64 e termina em `=`, então `cut -d= -f2` trunca e a API devolve 401 — use
 `sed -n 's/^export ADMIN_TOKEN=//p' ~/.local/bin/kavelipay-backend.sh`.
 
+Com o backend de pé, o painel administrativo fica em
+`http://127.0.0.1:3000/admin` (em produção,
+`https://kavelipay-backend.onrender.com/admin`). Abra no navegador, cole o
+`ADMIN_TOKEN` do comando acima e use as abas; o token fica só na sessão do
+navegador (`sessionStorage`).
+
 ### Testar a UI do app (Waydroid)
 
 O app roda no **Waydroid**, não emulador. O `ApiClient` sonda os candidatos

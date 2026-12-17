@@ -309,3 +309,39 @@ armazene cartão no backend.
 assinado ou confirmação server-side. Webhook idempotente por `event_id`. O
 código de ativação atual continua válido para cortesia e venda manual; não o
 remova ao integrar o PSP.
+
+## Painel administrativo (dashboard)
+
+Ferramenta **interna do dono**, fora do app Android: HTML/CSS/JS puro
+(`backend/src/admin_ui/`), embutido no binário e servido pelo backend em
+`GET /admin` (produção: `https://kavelipay-backend.onrender.com/admin`; local:
+`http://127.0.0.1:3000/admin`). Não há login de usuário: o token `ADMIN_TOKEN`
+é pedido na tela, guardado só em `sessionStorage` e enviado em `X-Admin-Token`
+a cada chamada JSON. Sem `ADMIN_TOKEN` configurado as rotas de dados devolvem
+`503`; token errado/ausente, `401`. A página vai com CSP restritiva
+(`script-src 'self'`), `nosniff`, `no-referrer` e `no-store`.
+
+Leitura (todas exigem `X-Admin-Token`; nunca devolvem hash de senha, hash de
+código nem token do Mercado Pago):
+
+- `GET /admin/resumo` — agregados calculados no servidor: usuários (total,
+  ativos, novos em 7/30 dias), assinaturas ativas por provedor e plano,
+  MRR/ARR estimados pelas assinaturas pagas (MP/Play) aos preços de tabela,
+  checkouts e receita confirmada do Premium, integridade do ledger (débitos ×
+  créditos, saldo total `USER_AVAILABLE`, volume postado, transações por tipo),
+  cobranças, boletos, códigos e parceiros, e série diária de 30 dias. Dinheiro
+  em string decimal; datas em ISO UTC.
+- `GET /admin/usuarios?limit=&offset=&busca=` — lista operacional (e-mail,
+  nome, status, plano, assinatura vigente, carteira, MP conectado, saldo
+  derivado do ledger). `limit` padrão 50, teto 200; `busca` filtra e-mail/nome.
+- `GET /admin/transacoes?limit=&offset=` — lançamentos do ledger global, mais
+  novos primeiro.
+- `GET /admin/codigos?limit=&offset=` — histórico de códigos de ativação sem o
+  hash, com disponível/usado/expiração.
+- `GET /admin/parceiros` — todas as ofertas (inclusive desativadas) para a
+  gestão da vitrine; a rota do app continua devolvendo só ativas.
+
+Escrita já existente: `POST /admin/assinaturas/codigos`,
+`POST /admin/parceiros`, `DELETE /admin/parceiros/{id}`. A calculadora da tela
+roda no navegador em centavos inteiros (MRR/ARR, divisão anual, ticket médio)
+sem enviar nem gravar dados.

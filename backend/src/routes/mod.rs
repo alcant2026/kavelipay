@@ -1,5 +1,6 @@
 //! Rotas HTTP. Cada módulo registra seu prefixo; `router()` é a montagem única.
 
+pub mod admin;
 pub mod auth;
 pub mod bills;
 pub mod billing;
@@ -198,10 +199,23 @@ pub fn router(state: AppState) -> Router {
         .route("/assinar/{token}", get(billing::pagina_assinatura))
         .route("/assinar/{token}/pagar", post(billing::pagar_assinatura))
         .route("/admin/assinaturas/codigos", post(billing::gerar_codigo))
+        // Dashboard do dono: HTML/CSS/JS servido fora do app + leituras
+        // administrativas. Tudo sob /admin (exceto os assets) exige
+        // X-Admin-Token. A vitrine do app continua sendo GET /parceiros.
+        .route("/admin", get(admin::pagina))
+        .route("/admin/app.css", get(admin::css))
+        .route("/admin/app.js", get(admin::js))
+        .route("/admin/resumo", get(admin::resumo))
+        .route("/admin/usuarios", get(admin::usuarios))
+        .route("/admin/transacoes", get(admin::transacoes))
+        .route("/admin/codigos", get(admin::codigos))
         // Vitrine de parceiros (indicação de afiliado): leitura pelo usuário
         // logado; cadastro e desativação só pelo admin.
         .route("/parceiros", get(parceiros::list))
-        .route("/admin/parceiros", post(parceiros::criar))
+        .route(
+            "/admin/parceiros",
+            get(admin::parceiros).post(parceiros::criar),
+        )
         .route("/admin/parceiros/{id}", delete(parceiros::desativar))
         // LGPD
         .route("/lgpd/export.csv", get(lgpd::export_csv))

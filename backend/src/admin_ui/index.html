@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>KaveliPay · Painel administrativo</title>
+  <link rel="stylesheet" href="/admin/app.css">
+  <script src="/admin/app.js" defer></script>
+</head>
+<body>
+  <div id="tela-login" class="login">
+    <form id="form-login" class="login-cartao" autocomplete="off">
+      <div class="marca">
+        <span class="marca-simbolo" aria-hidden="true">K</span>
+        <span class="marca-nome">KaveliPay</span>
+        <span class="marca-etiqueta">admin</span>
+      </div>
+      <h1>Painel administrativo</h1>
+      <p class="texto-suave">
+        Ferramenta interna do dono, fora do app do usuário. Informe o
+        <code>ADMIN_TOKEN</code> configurado no servidor para ver os dados e
+        operar a vitrine, os códigos e a calculadora.
+      </p>
+      <label class="campo">
+        <span>Token do administrador</span>
+        <input id="token-input" type="password" autocomplete="off"
+               spellcheck="false" required placeholder="ADMIN_TOKEN">
+      </label>
+      <p id="login-erro" class="alerta erro" role="alert" hidden></p>
+      <button id="btn-entrar" class="botao-primario" type="submit">Entrar</button>
+      <p class="texto-suave pequeno">
+        O token fica apenas nesta aba do navegador (<code>sessionStorage</code>)
+        e some ao fechá-la.
+      </p>
+    </form>
+  </div>
+
+  <div id="tela-app" class="app" hidden>
+    <header class="topo">
+      <div class="marca">
+        <span class="marca-simbolo" aria-hidden="true">K</span>
+        <span class="marca-nome">KaveliPay</span>
+        <span class="marca-etiqueta">admin</span>
+      </div>
+      <div class="topo-acoes">
+        <span id="atualizado-em" class="texto-suave pequeno"></span>
+        <button id="btn-atualizar" class="botao-fantasma" type="button">Atualizar</button>
+        <button id="btn-sair" class="botao-fantasma" type="button">Sair</button>
+      </div>
+    </header>
+
+    <nav class="abas" aria-label="Seções do painel">
+      <button class="aba ativa" type="button" data-aba="visao">Visão geral</button>
+      <button class="aba" type="button" data-aba="usuarios">Usuários</button>
+      <button class="aba" type="button" data-aba="transacoes">Transações</button>
+      <button class="aba" type="button" data-aba="codigos">Códigos</button>
+      <button class="aba" type="button" data-aba="parceiros">Parceiros</button>
+      <button class="aba" type="button" data-aba="calculadora">Calculadora</button>
+    </nav>
+
+    <main class="conteudo">
+      <p id="erro-global" class="alerta erro" role="alert" hidden></p>
+
+      <section id="aba-visao" class="aba-painel">
+        <div class="secao-topo">
+          <div>
+            <h1>Visão geral</h1>
+            <p class="texto-suave">
+              Números calculados no servidor a partir do banco. Saldo é sempre
+              derivado do ledger; receita confirmada é só checkout concluído.
+            </p>
+          </div>
+        </div>
+
+        <div id="kpis" class="grade-kpis" aria-live="polite">
+          <p class="texto-suave">Carregando…</p>
+        </div>
+
+        <div class="grade-graficos">
+          <article class="cartao">
+            <header class="cartao-topo">
+              <h2>Novos usuários</h2><span class="texto-suave pequeno">30 dias</span>
+            </header>
+            <div id="grafico-usuarios" class="grafico"></div>
+          </article>
+          <article class="cartao">
+            <header class="cartao-topo">
+              <h2>Transações no ledger</h2><span class="texto-suave pequeno">30 dias</span>
+            </header>
+            <div id="grafico-transacoes" class="grafico"></div>
+          </article>
+          <article class="cartao">
+            <header class="cartao-topo">
+              <h2>Receita confirmada</h2><span class="texto-suave pequeno">30 dias</span>
+            </header>
+            <div id="grafico-receita" class="grafico"></div>
+          </article>
+        </div>
+
+        <div class="grade-duas">
+          <article class="cartao">
+            <h2>Ledger e carteiras</h2>
+            <div id="ledger-detalhes" class="lista-detalhes"></div>
+          </article>
+          <article class="cartao">
+            <h2>Transações por tipo</h2>
+            <div id="ledger-por-tipo" class="tabela-envoltorio"></div>
+          </article>
+        </div>
+
+        <div class="grade-duas">
+          <article class="cartao">
+            <h2>Cobranças, boletos e operação</h2>
+            <div id="operacao-detalhes" class="lista-detalhes"></div>
+          </article>
+          <article class="cartao">
+            <h2>Assinaturas e receita</h2>
+            <div id="receita-detalhes" class="lista-detalhes"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="aba-usuarios" class="aba-painel" hidden>
+        <div class="secao-topo">
+          <div>
+            <h1>Usuários</h1>
+            <p class="texto-suave">Cadastro, assinatura vigente, Mercado Pago conectado e saldo derivado do ledger.</p>
+          </div>
+        </div>
+        <form id="form-busca-usuarios" class="filtros" role="search">
+          <input id="busca-usuarios" type="search" placeholder="Buscar por e-mail ou nome" aria-label="Buscar usuários">
+          <button class="botao" type="submit">Buscar</button>
+        </form>
+        <p id="usuarios-info" class="texto-suave pequeno"></p>
+        <div class="tabela-envoltorio">
+          <table>
+            <thead>
+              <tr>
+                <th>E-mail</th><th>Nome</th><th>Cadastro</th><th>Status</th>
+                <th>Assinatura</th><th>MP</th><th>Saldo</th><th>Carteira</th>
+              </tr>
+            </thead>
+            <tbody id="usuarios-corpo"></tbody>
+          </table>
+        </div>
+        <div class="paginacao">
+          <button id="usuarios-anterior" class="botao" type="button">Anterior</button>
+          <span id="usuarios-pagina" class="texto-suave pequeno"></span>
+          <button id="usuarios-proxima" class="botao" type="button">Próxima</button>
+        </div>
+      </section>
+
+      <section id="aba-transacoes" class="aba-painel" hidden>
+        <div class="secao-topo">
+          <div>
+            <h1>Transações</h1>
+            <p class="texto-suave">Lançamentos do ledger de todas as carteiras, do mais novo para o mais antigo.</p>
+          </div>
+        </div>
+        <p id="transacoes-info" class="texto-suave pequeno"></p>
+        <div class="tabela-envoltorio">
+          <table>
+            <thead>
+              <tr><th>Data</th><th>Usuário</th><th>Tipo</th><th>Descrição</th><th>Valor</th><th>Status</th></tr>
+            </thead>
+            <tbody id="transacoes-corpo"></tbody>
+          </table>
+        </div>
+        <div class="paginacao">
+          <button id="transacoes-anterior" class="botao" type="button">Anterior</button>
+          <span id="transacoes-pagina" class="texto-suave pequeno"></span>
+          <button id="transacoes-proxima" class="botao" type="button">Próxima</button>
+        </div>
+      </section>
+
+      <section id="aba-codigos" class="aba-painel" hidden>
+        <div class="secao-topo">
+          <div>
+            <h1>Códigos de ativação</h1>
+            <p class="texto-suave">Emissão de código premium de uso único. O hash fica no banco; o código cru aparece só aqui, uma vez.</p>
+          </div>
+        </div>
+        <form id="form-codigo" class="cartao formulario">
+          <h2>Gerar código</h2>
+          <div class="linha-campos">
+            <label class="campo">
+              <span>Plano</span>
+              <select id="codigo-plano">
+                <option value="mensal">Mensal (30 dias)</option>
+                <option value="anual">Anual (365 dias)</option>
+              </select>
+            </label>
+            <label class="campo">
+              <span>Dias (opcional, 1–400)</span>
+              <input id="codigo-dias" type="number" min="1" max="400" placeholder="padrão do plano">
+            </label>
+            <button class="botao-primario" type="submit">Gerar código</button>
+          </div>
+          <p id="codigo-erro" class="alerta erro" role="alert" hidden></p>
+          <div id="codigo-resultado" class="alerta sucesso" hidden>
+            <p>Código gerado. Copie agora: ele não será mostrado de novo.</p>
+            <div class="linha-codigo">
+              <input id="codigo-gerado" type="text" readonly aria-label="Código gerado">
+              <button id="btn-copiar-codigo" class="botao" type="button">Copiar</button>
+            </div>
+          </div>
+        </form>
+        <div class="secao-topo">
+          <h2>Histórico</h2>
+        </div>
+        <p id="codigos-info" class="texto-suave pequeno"></p>
+        <div class="tabela-envoltorio">
+          <table>
+            <thead>
+              <tr><th>Plano</th><th>Dias</th><th>Criado</th><th>Expira</th><th>Usado</th><th>Situação</th></tr>
+            </thead>
+            <tbody id="codigos-corpo"></tbody>
+          </table>
+        </div>
+        <div class="paginacao">
+          <button id="codigos-anterior" class="botao" type="button">Anterior</button>
+          <span id="codigos-pagina" class="texto-suave pequeno"></span>
+          <button id="codigos-proxima" class="botao" type="button">Próxima</button>
+        </div>
+      </section>
+
+      <section id="aba-parceiros" class="aba-painel" hidden>
+        <div class="secao-topo">
+          <div>
+            <h1>Parceiros</h1>
+            <p class="texto-suave">
+              Vitrine de indicações de afiliado: sem preço no app, sem pagamento
+              pelo KaveliPay. O cadastro valida link https, recusa link morto e
+              busca título/imagem quando não vierem no formulário.
+            </p>
+          </div>
+        </div>
+        <form id="form-parceiro" class="cartao formulario">
+          <h2>Adicionar oferta</h2>
+          <div class="grade-campos">
+            <label class="campo">
+              <span>Link (https://) *</span>
+              <input id="parceiro-link" type="url" required placeholder="https://...">
+            </label>
+            <label class="campo">
+              <span>Loja (opcional)</span>
+              <input id="parceiro-loja" maxlength="40" placeholder="deduzida do domínio">
+            </label>
+            <label class="campo">
+              <span>Título (opcional)</span>
+              <input id="parceiro-titulo" maxlength="120" placeholder="lido do og:title quando vazio">
+            </label>
+            <label class="campo">
+              <span>Imagem https:// (opcional)</span>
+              <input id="parceiro-imagem" type="url" placeholder="lida do og:image quando vazia">
+            </label>
+          </div>
+          <p id="parceiro-erro" class="alerta erro" role="alert" hidden></p>
+          <p id="parceiro-sucesso" class="alerta sucesso" hidden></p>
+          <button class="botao-primario" type="submit">Cadastrar oferta</button>
+        </form>
+        <p id="parceiros-info" class="texto-suave pequeno"></p>
+        <div class="tabela-envoltorio">
+          <table>
+            <thead>
+              <tr><th>Loja</th><th>Título</th><th>Link</th><th>Criado</th><th>Situação</th><th>Ação</th></tr>
+            </thead>
+            <tbody id="parceiros-corpo"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="aba-calculadora" class="aba-painel" hidden>
+        <div class="secao-topo">
+          <div>
+            <h1>Calculadora</h1>
+            <p class="texto-suave">Simule MRR e receita anual com preço e assinantes pagos. Contas em centavos inteiros, sem float.</p>
+          </div>
+        </div>
+        <div class="grade-duas">
+          <form id="form-calculadora" class="cartao formulario">
+            <h2>Premissas</h2>
+            <div class="grade-campos">
+              <label class="campo">
+                <span>Preço mensal (R$)</span>
+                <input id="calc-preco-mensal" inputmode="decimal" value="9,90" autocomplete="off">
+              </label>
+              <label class="campo">
+                <span>Preço anual (R$)</span>
+                <input id="calc-preco-anual" inputmode="decimal" value="79,90" autocomplete="off">
+              </label>
+              <label class="campo">
+                <span>Assinantes mensais pagos</span>
+                <input id="calc-qtd-mensal" type="number" min="0" step="1" value="0">
+              </label>
+              <label class="campo">
+                <span>Assinantes anuais pagos</span>
+                <input id="calc-qtd-anual" type="number" min="0" step="1" value="0">
+              </label>
+            </div>
+            <p id="calc-erro" class="alerta erro" role="alert" hidden></p>
+          </form>
+          <article class="cartao">
+            <h2>Resultado</h2>
+            <div id="calc-resultado" class="lista-detalhes"></div>
+            <p id="calc-referencia" class="texto-suave pequeno"></p>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
