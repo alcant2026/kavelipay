@@ -30,7 +30,7 @@ cd android
 ## Regras inegociáveis (texto completo em `docs/spec.md`)
 
 - Somente pessoa física. Nada de painel de lojista, PDV, CRM, catálogo, estoque, dashboard empresarial.
-- KaveliPay **não é banco, não custodia dinheiro, não é provedor de PIX**: o "QR" de cobrança é deep link `kavelipay://cobranca/...`, nunca BR Code/EMV.
+- KaveliPay **não é banco, não custodia dinheiro, não é provedor de PIX**: o QR de cobrança é o link público `https://…/cobranca/<token>/pagar` (ou o deep link legado `kavelipay://cobranca/...`), nunca BR Code/EMV.
 - Saldo **sempre** derivado do ledger (Wallet → Ledger Account → Transaction → Entries). Toda transação equilibrada (`total_debits = total_credits`). Nunca `UPDATE`/`INSERT` direto em saldo.
 - Dinheiro: `rust_decimal::Decimal` + `NUMERIC(19,4)`. Na API **sempre string** (`"10.50"`); o tipo `Money` recusa JSON **float** com 422 (inteiro é aceito — precisão exata; a API deve mandar string). `f64`/`Float` em dinheiro é bug — inclusive no app Android (nada de `Double` em saldo exibido).
 - Nunca fingir pagamento: `POST /bills/{id}/pay` e `/charges/{id}/receive` registram o que o usuário **afirma**; nada gera `PAID` sem POST explícito do dono.

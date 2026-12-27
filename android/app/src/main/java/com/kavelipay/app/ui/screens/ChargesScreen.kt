@@ -253,17 +253,18 @@ fun KpChargeQrScreen(vm: AppViewModel, chargeId: String, aoVoltar: () -> Unit) {
                     Spacer(Modifier.height(Spacing.md))
 
                     if (qr != null) {
-                        // QR do deep link `kavelipay://cobranca/<token>`.
-                        // **Não** é BR Code/EMV e não é pagamento: o app não
-                        // processa PIX, e o código só abre outra tela do próprio
-                        // app. O texto abaixo deixa isso explícito para quem
-                        // digitaliza, em vez de deixar parecer cobrança real.
-                        KpQrCode(payload = qr.payload, tamanho = 260.dp)
+                        // O QR leva à página pública de pagamento (`qr.link`),
+                        // que abre no navegador de quem não tem o app. O
+                        // `payload` é o deep link legado (`kavelipay://...`):
+                        // fica só como fallback para backend antigo. Não é BR
+                        // Code/EMV nem PIX — o KaveliPay não processa PIX.
+                        KpQrCode(payload = qr.link.ifBlank { qr.payload }, tamanho = 260.dp)
 
                         Spacer(Modifier.height(Spacing.md))
                         Text(
-                            "QR Code do próprio app. Quem receber abre em KaveliPay, " +
-                                "em Cobranças → Ler QR de cobrança. Não é PIX nem boleto.",
+                            "QR Code com o link de pagamento do KaveliPay. Quem receber " +
+                                "abre no navegador; quem tem o app também pode ler em " +
+                                "Cobranças → Ler QR de cobrança. Não é PIX nem boleto.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -273,8 +274,8 @@ fun KpChargeQrScreen(vm: AppViewModel, chargeId: String, aoVoltar: () -> Unit) {
                         KpBotaoSecundario(
                             texto = "Copiar link",
                             onClick = {
-                                // Sempre o link https quando existir: quem não tem o
-                                // app não consegue abrir o deep link kavelipay://.
+                                // Sempre o link https quando existir: é o que abre no
+                                // navegador de quem não tem o app.
                                 copiarParaAreaTransferencia(contexto, qr.link.ifBlank { qr.payload })
                             },
                             icone = Icons.Default.ContentCopy,

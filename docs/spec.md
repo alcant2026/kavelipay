@@ -117,8 +117,10 @@ Esta é a regra que mais fácil de violar sem querer, e ela está em código:
 - Saldo negativo é permitido (a spec não define bloqueio de saque).
 - `participant_user_id` existe na tabela mas nenhuma rota o preenche: a divisão
   é com quem o usuário quiser, não obrigatoriamente usuário do KaveliPay.
-- Notificações não têm cron nem push: o app precisa chamar
-  `/notifications/generate`. Uma notificação é dado persistido, então sobrevive
+- Notificações não têm cron nem push no backend: o app chama
+  `/notifications/generate`. No Android, um worker do WorkManager (24h) chama
+  o endpoint e publica notificações locais para as não lidas ainda não vistas,
+  mesmo com o app fechado. Uma notificação é dado persistido, então sobrevive
   ao pagamento do boleto — o aviso antigo continua na lista (com `read_at`).
 - Não há upload de arquivo, recuperação de senha, 2FA ou verificação de e-mail.
 - `ledger_accounts.kind` não tem CHECK no banco: kinds novos entram livremente.
@@ -126,14 +128,15 @@ Esta é a regra que mais fácil de violar sem querer, e ela está em código:
   transferência entre carteiras.
 - **Item 8 da lista de sugestões (PIN/biometria) NÃO foi implementado: é
   cliente** (app Android). Não depende do backend.
-- **O QR de cobrança é renderizado no app** (ZXing) e aponta para
-  `kavelipay://cobranca/<token>`, **não** BR Code/EMV. Quem recebe abre
-  `GET /cobranca/{token}` — rota pública, sem sessão — pela tela do link ou
-  lendo o QR em Cobranças → "Ler QR de cobrança". O QR carrega só o token,
-  nunca o valor. **Não há domínio https nem página web pública**: o link
-  `kavelipay://` abre só em quem tem o app e não vira link clicável no
-  WhatsApp — o caminho completo hoje é o QR lido dentro do app. Página web
-  pública exigiria domínio + hospedagem (decisão do usuário).
+- **O QR de cobrança é renderizado no app** (ZXing) e codifica o link público
+  `{PUBLIC_BASE_URL}/cobranca/<token>/pagar`, **não** BR Code/EMV; o payload
+  deep link `kavelipay://cobranca/<token>` continua no backend/página como
+  fallback legado. Quem recebe abre a página web pública (`GET /cobranca/{token}/pagar`,
+  sem sessão) ou, se tiver o app, lê o QR em Cobranças → "Ler QR de cobrança".
+  O app aceita tanto o link https quanto o deep link e extrai só o token, que
+  é o segredo de compartilhamento (32 hex). O QR carrega só o endereço, nunca
+  o valor. A página pública existe; domínio próprio continua sendo decisão do
+  usuário (`PUBLIC_BASE_URL`).
 - `categories.display_order` só muda via `PUT /categories/reorder`; o `NULL`
   dos padrões cai no fim da ordenação, não no começo.
 

@@ -551,28 +551,41 @@ internal fun normalizarLinhaDigitavel(bruto: String): String? {
 }
 
 /**
- * Extrai o token de um QR/link de cobrança: `kavelipay://cobranca/<token>`.
+ * Extrai o token de um QR/link de cobrança: `kavelipay://cobranca/<token>` ou
+ * a página pública `https://<host>/cobranca/<token>(/pagar)`.
  *
  * O token é o segredo de 32 hex que o backend gera (migration 0010); o QR não
  * carrega valor, então não há nada aqui para "decodificar" além do endereço.
  * Formato fora do contrato devolve `null` — aceitar um link "quase certo" e
  * abrir a tela com token inválido daria um 404 que parece bug do app.
  *
- * Query e fragmento são ignorados: o backend já não os manda, mas um QR
- * impresso por uma versão anterior (que tinha `?valor=`) continua abrindo.
+ * Query e fragmento são ignorados: o QR público pode vir com parâmetros de
+ * rastreio, e um QR impresso por versão anterior (`?valor=`) continua abrindo.
  */
 internal fun tokenDeCobranca(bruto: String): String? {
     val prefixo = "kavelipay://cobranca/"
     val texto = bruto.trim()
     if (texto.length <= prefixo.length) return null
-    if (!texto.regionMatches(0, prefixo, 0, prefixo.length, ignoreCase = true)) return null
-    val token = texto.substring(prefixo.length)
-        .substringBefore('?')
-        .substringBefore('#')
-        .trim()
-        .lowercase()
-    return token.takeIf { it.length == 32 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+    if (texto.regionMatches(0, prefixo, 0, prefixo.length, ignoreCase = true)) {
+        val token = texto.substring(prefixo.length)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim()
+            .lowercase()
+        return token.takeIf { it.length == 32 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+    }
+    return LINK_PUBLICO_COBRANCA.matchEntire(texto)?.groupValues?.get(1)?.lowercase()
 }
+
+/**
+ * Link público da cobrança (`{PUBLIC_BASE_URL}/cobranca/{token}` ou
+ * `.../pagar`). Só o path importa: o QR pode ter sido gerado apontando para
+ * qualquer host do backend, e o app sempre consulta o servidor configurado.
+ */
+private val LINK_PUBLICO_COBRANCA = Regex(
+    "^https?://[^/\\s?#]+/cobranca/([0-9a-f]{32})(?:/pagar)?/?(?:[?#].*)?$",
+    RegexOption.IGNORE_CASE,
+)
 
 /**
  * Formatos que o decodificador procura, em grupos e na ordem em que tenta.
@@ -597,7 +610,7 @@ internal fun ordemDeLeitura(contexto: ContextoLeitura): List<List<com.google.zxi
         com.google.zxing.BarcodeFormat.CODE_39,
         com.google.zxing.BarcodeFormat.EAN_13,
     )
-    // QR do próprio app (`kavelipay://cobranca/<token>`).
+    // QR de cobrança: link público https ou deep link legado `kavelipay://`.
     val qr = listOf(com.google.zxing.BarcodeFormat.QR_CODE)
     return if (contexto == ContextoLeitura.COBRANCA) listOf(qr, umD) else listOf(umD, qr)
 }

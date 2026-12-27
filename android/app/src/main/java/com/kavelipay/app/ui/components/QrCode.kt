@@ -39,8 +39,9 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
  * release — o app funciona em debug e morre em produção, que é o pior tipo de
  * divergência.
  *
- * `format` e `provider` do payload não entram aqui. O backend devolve
- * `format: DEEP_LINK`, e o QR é do deep link `kavelipay://` — **não** é BR
+ * `format` e `provider` do payload não entram aqui. O QR normalmente codifica
+ * o link público de pagamento (`qr.link`, https) e só cai no payload deep
+ * link (`kavelipay://`) quando o backend antigo não manda link — **não** é BR
  * Code/EMV e o app não processa pagamento nenhum. Gerar o código não muda isso.
  */
 @Composable

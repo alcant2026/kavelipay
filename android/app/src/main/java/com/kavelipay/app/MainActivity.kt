@@ -1,9 +1,13 @@
 package com.kavelipay.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -16,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +36,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kavelipay.app.data.ApiClient
+import com.kavelipay.app.data.Lembretes
 import com.kavelipay.app.data.SessionStore
 import com.kavelipay.app.data.TemaStore
 import com.kavelipay.app.ui.AppViewModel
@@ -67,6 +73,19 @@ class MainActivity : FragmentActivity() {
     internal var confirmando = false
 
     private lateinit var sessao: SessionStore
+
+    private val permissaoNotificacao =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** Pede POST_NOTIFICATIONS no Android 13+ (antes disso a permissão é implícita). */
+    fun pedirPermissaoNotificacoes() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            permissaoNotificacao.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -214,6 +233,19 @@ private fun AppRaiz(
     }
 
     val vm: AppViewModel = viewModel(factory = factory)
+    val estado by vm.estado.collectAsState()
+
+    // Agenda o worker só com sessão ativa e cancela ao sair; a permissão de
+    // notificação é pedida na primeira vez que a pessoa entra.
+    LaunchedEffect(estado.autenticado) {
+        val app = contexto.applicationContext
+        if (estado.autenticado) {
+            Lembretes.agendar(app)
+            (contexto as? MainActivity)?.pedirPermissaoNotificacoes()
+        } else {
+            Lembretes.cancelar(app)
+        }
+    }
 
     KaveliPayTheme(escuro = escuro) {
         KpRaiz(

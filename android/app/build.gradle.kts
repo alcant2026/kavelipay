@@ -44,8 +44,8 @@ android {
         applicationId = "com.kavelipay.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
         // Define o nome base do APK (sem sufixos automáticos)
         setProperty("archivesBaseName", "KaveliPay")
         // O app é só pt-BR: sem isso ele carrega as traduções das bibliotecas
@@ -131,6 +131,9 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.6.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
+    // Lembrete local de vencimento: WorkManager roda o worker mesmo com o app
+    // fechado (o backend não tem cron/push).
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
 
     // Compose
     implementation("androidx.compose.runtime:runtime:1.6.1")
@@ -152,8 +155,9 @@ dependencies {
 
     // QR Code. Só o núcleo de codificação (`core`) — o app não decodifica QR,
     // então `javase` (que puxa ImageIO e swing) seria peso morto.
-    // Não usar biblioteca de PIX/BR Code aqui: o payload do KaveliPay é um
-    // deep link `kavelipay://`, e nada no app processa pagamento.
+    // Não usar biblioteca de PIX/BR Code aqui: o QR do KaveliPay codifica o
+    // link público da cobrança (ou o deep link `kavelipay://` legado), e nada
+    // no app processa pagamento.
     implementation("com.google.zxing:core:3.5.3")
 
     // Leitor de código de barras do boleto (Nova conta). Preview + análise de

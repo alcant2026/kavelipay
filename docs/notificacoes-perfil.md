@@ -4,8 +4,10 @@
 
 ## Notificações e perfil
 
-- `POST /notifications/generate` — deriva avisos de `bills` PENDING. Sem cron:
-  o app chama e o que é derivado aparece. **Idempotente** por
+- `POST /notifications/generate` — deriva avisos de `bills` PENDING. Sem cron
+  no backend: o app chama — no Android, também pelo worker diário do
+  WorkManager que publica notificação local do que ainda não foi visto — e o
+  que é derivado aparece. **Idempotente** por
   `notifications_dedup_uniq (wallet, type, reference_type, reference_id)` —
   abrir o app 3 vezes não cria 3 avisos do mesmo boleto.
 - Janela de aviso: `BILL_DUE` vence em até 3 dias, `BILL_OVERDUE` já venceu.

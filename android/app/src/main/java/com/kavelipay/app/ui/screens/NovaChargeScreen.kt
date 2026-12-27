@@ -110,8 +110,8 @@ fun KpNovaChargeScreen(vm: AppViewModel, aoVoltar: () -> Unit, aoSalvar: (String
                         )
                         Spacer(Modifier.height(Spacing.sm))
                         Text(
-                            "O QR gerado é um link do próprio app (kavelipay://), não um PIX do Banco Central. " +
-                                "O KaveliPay não é provedor de PIX.",
+                            "O QR leva à página de pagamento do KaveliPay (um link https, não um PIX do Banco Central). " +
+                                "Quem não tem o app paga pelo navegador; o KaveliPay não é provedor de PIX.",
                             style = MaterialTheme.typography.labelSmall,
                             color = sem.demo,
                         )

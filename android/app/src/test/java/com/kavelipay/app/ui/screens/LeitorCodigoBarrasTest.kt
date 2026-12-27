@@ -117,7 +117,15 @@ class LeitorCodigoBarrasTest {
     }
 
     @Test
-    fun `link torto é recusado em vez de abrir tela com 404`() {
+    fun `link publico de cobranca vira token`() {
+        assertEquals(token, tokenDeCobranca("https://kavelipay-backend.onrender.com/cobranca/$token"))
+        assertEquals(token, tokenDeCobranca("https://kavelipay-backend.onrender.com/cobranca/$token/pagar"))
+        assertEquals(token, tokenDeCobranca("HTTPS://EXEMPLO.COM/cobranca/${token.uppercase()}/pagar?utm=x#y"))
+        assertEquals(token, tokenDeCobranca("http://192.168.1.8:3000/cobranca/$token/pagar"))
+    }
+
+    @Test
+    fun `link torto e recusado em vez de abrir tela com 404`() {
         assertNull(tokenDeCobranca(""))
         assertNull(tokenDeCobranca("kavelipay://cobranca/"))
         assertNull(tokenDeCobranca("kavelipay://cobranca/abc"))

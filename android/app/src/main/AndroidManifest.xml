@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Trava do app: digital/rosto com queda para o PIN do aparelho. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Lembrete local de conta a vencer (Android 13+ pede em runtime). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
